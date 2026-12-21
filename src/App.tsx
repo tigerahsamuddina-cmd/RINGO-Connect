@@ -696,7 +696,7 @@ function DataTable({ section, contacts, companies, deals, tasks, companyById }: 
         </button>}
       </th>))}</tr></thead>
       <tbody>{table.getRowModel().rows.map(row => <tr key={row.id} data-row-id={row.original.id}>
-        {row.getVisibleCells().map(cell => <td key={cell.id}>{flexRender(cell.column.columnDef.cell, cell.getContext())}</td>)}
+        {row.getVisibleCells().map(cell => <td key={cell.id}>{cell.column.columnDef.cell ? flexRender(cell.column.columnDef.cell, cell.getContext()) : String(cell.getValue() ?? '—')}</td>)}
       </tr>)}</tbody>
     </table>
     <div className="table-footer"><span>{rows.length} {rows.length === 1 ? 'record' : 'records'}</span><span>Click a column heading to sort</span></div>
