@@ -149,10 +149,6 @@ language plpgsql
 set search_path = public
 as $$
 begin
-  if tg_op = 'UPDATE' and new.created_by is distinct from old.created_by then
-    raise exception 'Record creator cannot be changed';
-  end if;
-
   if tg_table_name = 'contacts' then
     if new.company_id is not null and not exists (
       select 1 from public.companies c
