@@ -19,3 +19,6 @@ jobs:
           deno-version: v2.x
       - name: Type-check Scraper integration function
         run: deno check supabase/functions/scraper-integration/index.ts
+
+      - name: Test Supabase API key handling
+        run: deno test supabase/functions/_shared/supabase_api_keys.test.ts
