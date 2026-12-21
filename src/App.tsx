@@ -10,10 +10,12 @@ import {
 import { supabase } from './lib/supabase'
 import { Command } from 'cmdk'
 import {
-  flexRender,
-  getCoreRowModel,
-  getSortedRowModel,
-  useReactTable,
+  createSortedRowModel,
+  rowSortingFeature,
+  sortFn_alphanumeric,
+  sortFn_text,
+  tableFeatures,
+  useTable,
 } from '@tanstack/react-table'
 import type { ColumnDef, SortingState } from '@tanstack/react-table'
 
@@ -429,8 +431,7 @@ export default function App() {
       <div className="content ns-page">
         {section === 'overview' && <Overview
           companies={companies} contacts={contacts} deals={deals} tasks={tasks}
-          activities={activities} totalPipeline={totalPipeline} companyById={companyById}
-          loading={loading} workspaceName={workspace.name}
+          activities={activities} totalPipeline={totalPipeline} loading={loading} workspaceName={workspace.name}
           onNavigate={navigateTo} onCreate={setShowForm}
         />}
         {section === 'prospecting' && <Prospecting workspace={workspace} onNotice={setNotice} />}
@@ -585,6 +586,12 @@ function Overview({ companies, contacts, deals, tasks, activities, totalPipeline
   </div>
 }
 
+const crmTableFeatures = tableFeatures({
+  rowSortingFeature,
+  sortedRowModel: createSortedRowModel(),
+  sortFns: { alphanumeric: sortFn_alphanumeric, text: sortFn_text },
+})
+
 type CRMTableRow = {
   id: string
   primary: string
@@ -640,8 +647,8 @@ function DataTable({ section, contacts, companies, deals, tasks, companyById }: 
     }))
   }, [section, contacts, companies, deals, tasks, companyById])
 
-  const columns = useMemo<ColumnDef<CRMTableRow, unknown>[]>(() => {
-    const primary: ColumnDef<CRMTableRow, unknown> = {
+  const columns = useMemo<ColumnDef<typeof crmTableFeatures, CRMTableRow>[]>(() => {
+    const primary: ColumnDef<typeof crmTableFeatures, CRMTableRow> = {
       accessorKey: 'primary',
       header: section === 'companies' ? 'Company' : section === 'contacts' ? 'Contact' : section === 'deals' ? 'Deal' : 'Task',
       cell: info => <div className="entity-cell"><span className="entity-mark">{String(info.getValue() || '•').slice(0, 1).toUpperCase()}</span><span><strong>{String(info.getValue() || '—')}</strong><small>{info.row.original.secondary || ''}</small></span></div>,
@@ -668,13 +675,12 @@ function DataTable({ section, contacts, companies, deals, tasks, companyById }: 
     ]
   }, [section])
 
-  const table = useReactTable({
+  const table = useTable({
+    features: crmTableFeatures,
     data: rows,
     columns,
     state: { sorting },
     onSortingChange: setSorting,
-    getCoreRowModel: getCoreRowModel(),
-    getSortedRowModel: getSortedRowModel(),
   })
 
   if (rows.length === 0) {
@@ -691,12 +697,12 @@ function DataTable({ section, contacts, companies, deals, tasks, companyById }: 
     <table className="ns-table">
       <thead><tr>{table.getHeaderGroups().map(group => group.headers.map(header => <th key={header.id}>
         {header.isPlaceholder ? null : <button type="button" className="table-sort" onClick={header.column.getToggleSortingHandler()}>
-          {flexRender(header.column.columnDef.header, header.getContext())}
+          <table.FlexRender header={header} />
           <span aria-hidden="true">{header.column.getIsSorted() === 'asc' ? '↑' : header.column.getIsSorted() === 'desc' ? '↓' : '↕'}</span>
         </button>}
       </th>))}</tr></thead>
       <tbody>{table.getRowModel().rows.map(row => <tr key={row.id} data-row-id={row.original.id}>
-        {row.getVisibleCells().map(cell => <td key={cell.id}>{cell.column.columnDef.cell ? flexRender(cell.column.columnDef.cell, cell.getContext()) : String(cell.getValue() ?? '—')}</td>)}
+        {row.getVisibleCells().map(cell => <td key={cell.id}>{cell.column.columnDef.cell ? <table.FlexRender cell={cell} /> : String(cell.getValue() ?? '—')}</td>)}
       </tr>)}</tbody>
     </table>
     <div className="table-footer"><span>{rows.length} {rows.length === 1 ? 'record' : 'records'}</span><span>Click a column heading to sort</span></div>
