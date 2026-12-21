@@ -171,9 +171,10 @@ async function importApprovedResult(args: {
   supabaseUrl: string;
   serviceKey: string;
   scraperUrl: string;
+  integrationSecret: string;
   scraperToken: string;
 }): Promise<{ status: number; body: Record<string, unknown> }> {
-  const { result, workspaceId, userId, role, supabaseUrl, serviceKey, scraperUrl, scraperToken } = args;
+  const { result, workspaceId, userId, role, supabaseUrl, serviceKey, scraperUrl, integrationSecret, scraperToken } = args;
   if (!["owner", "admin", "manager"].includes(role)) {
     return { status: 403, body: { error: "Your workspace role cannot import prospects." } };
   }
@@ -288,6 +289,20 @@ async function importApprovedResult(args: {
   }
 
   const contactId = contactIds[0] ?? "";
+  // The verifier consumes each JTI exactly once. The result-read call already
+  // consumed scraperToken, so mint a new short-lived token for the acknowledgement.
+  const acknowledgementNow = Math.floor(Date.now() / 1000);
+  const acknowledgementToken = await signWorkspaceToken(integrationSecret, {
+    iss: "ringo-connect",
+    aud: "ringo-scraper",
+    sub: userId,
+    workspace_id: workspaceId,
+    role,
+    iat: acknowledgementNow,
+    exp: acknowledgementNow + 110,
+    jti: crypto.randomUUID(),
+  });
+
   let acknowledgement: Response;
   try {
     acknowledgement = await fetch(
@@ -295,7 +310,7 @@ async function importApprovedResult(args: {
       {
         method: "POST",
         headers: {
-          Authorization: `Bearer ${scraperToken}`,
+          Authorization: `Bearer ${acknowledgementToken}`,
           "Content-Type": "application/json",
         },
         body: JSON.stringify({ company_id: companyId, contact_id: contactId || null }),
@@ -453,6 +468,7 @@ Deno.serve(async (request: Request) => {
       supabaseUrl,
       serviceKey,
       scraperUrl,
+      integrationSecret,
       scraperToken: token,
     });
     return json(imported.body, imported.status, headers);
