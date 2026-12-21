@@ -397,6 +397,7 @@ html[data-look='day'] .form-stack input,html[data-look='day'] .form-stack select
 .campaign-provider-list { display:flex; flex-wrap:wrap; gap:5px; margin:12px 0 14px; }
 .campaign-provider-list span { padding:4px 6px; color:var(--ns-body); background:rgba(255,255,255,.045); border:1px solid var(--ns-line); border-radius:4px; font-size:8px; }
 .campaign-card-foot { display:flex; justify-content:space-between; gap:8px; padding-top:10px; border-top:1px solid var(--ns-line); color:var(--ns-mute); font-size:8px; }
+.campaign-paused { color:var(--ns-gold-text); font-weight:700; }
 .prospecting-empty { display:flex; flex-direction:column; align-items:center; text-align:center; gap:9px; padding:38px 20px; }
 .prospecting-empty strong { color:var(--ns-fg); font-size:11px; }
 .prospecting-empty p { margin:0 0 5px; max-width:420px; color:var(--ns-mute); font-size:9px; line-height:1.6; }
@@ -488,3 +489,15 @@ html[data-look='day'] .form-stack input,html[data-look='day'] .form-stack select
 .ns-rail:not(:hover):not(:focus-within):not(.pinned) .ns-i { justify-content:center; padding:0; }
 .ns-rail:not(:hover):not(:focus-within):not(.pinned) .ns-user { justify-content:center; padding-left:0; padding-right:0; }
 .ns-rail:not(:hover):not(:focus-within):not(.pinned) .ns-user .user-card button { display:none; }
+
+/* CRM record management */
+.record-actions{display:flex;align-items:center;gap:6px;white-space:nowrap}
+.record-action{height:29px;width:29px;display:inline-grid;place-items:center;border:1px solid var(--ns-line);border-radius:7px;background:rgba(255,255,255,.04);color:var(--ns-secondary);cursor:pointer;transition:background .15s ease,border-color .15s ease,color .15s ease}
+.record-action:hover{background:rgba(94,224,168,.10);border-color:rgba(94,224,168,.30);color:var(--ns-ok)}
+.record-action.danger:hover{background:rgba(244,127,140,.12);border-color:rgba(244,127,140,.4);color:var(--ns-rose)}
+.record-action:focus-visible{outline:2px solid var(--ns-ok);outline-offset:2px}
+.record-actions button:disabled{opacity:.5;cursor:not-allowed}
+.ns-table-wrap td:last-child,.ns-table-wrap th:last-child{width:1%;white-space:nowrap}
+.modal-form textarea{resize:vertical;min-height:76px}
+.modal-form button:disabled{opacity:.65;cursor:not-allowed}
+@media(max-width:720px){.record-actions{gap:4px}.record-action{height:27px;width:27px}}
