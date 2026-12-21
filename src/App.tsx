@@ -31,12 +31,12 @@ type FormKind = 'contact' | 'company' | 'deal' | 'task'
 
 const navItems: { id: Section; label: string; icon: typeof LayoutDashboard }[] = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
-  { id: 'prospecting', label: 'Prospecting', icon: Radar },
-  { id: 'contacts', label: 'Contacts', icon: ContactRound },
-  { id: 'companies', label: 'Companies', icon: Building2 },
-  { id: 'deals', label: 'Deals', icon: Handshake },
   { id: 'tasks', label: 'Tasks', icon: CheckSquare },
   { id: 'activities', label: 'Activities', icon: Activity },
+  { id: 'companies', label: 'Companies', icon: Building2 },
+  { id: 'contacts', label: 'Contacts', icon: ContactRound },
+  { id: 'deals', label: 'Deals', icon: Handshake },
+  { id: 'prospecting', label: 'Prospecting', icon: Radar },
   { id: 'team', label: 'Team', icon: UsersRound },
   { id: 'settings', label: 'Settings', icon: Settings2 },
 ]
