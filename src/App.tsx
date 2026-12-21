@@ -487,7 +487,7 @@ function Prospecting({ workspace, onNotice }: {
       let current = created
       for (let attempt = 0; attempt < 45 && ['queued', 'running'].includes(current.status); attempt += 1) {
         await new Promise(resolve => window.setTimeout(resolve, 2000))
-        current = await scraperRequest<ProspectingRun>({ action: 'get_run', run_id: created.id })
+        current = await invokeScraper<ProspectingRun>(workspace.id, { action: 'get_run', run_id: created.id })
         setLatestRun(current)
       }
       if (current.status === 'completed') {
