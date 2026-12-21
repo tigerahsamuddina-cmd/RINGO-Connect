@@ -32,9 +32,11 @@ Existing accounts are attached to the workspace directly by the authorized owner
 
 The function uses Supabase's built-in `SUPABASE_URL`, publishable/anon key, and service-role/secret key variables. Configure:
 
-- `CONNECT_ALLOWED_ORIGINS`: comma-separated exact application origins, including the production Connect origin and any trusted local development origin.
+- `CONNECT_ALLOWED_ORIGINS`: comma-separated exact RINGO Connect application origins. The code defaults to local development only; configure the actual Connect production origin explicitly.
 - `CONNECT_APP_URL`: optional application base URL; defaults to the first allowed origin.
 - `CONNECT_INVITE_REDIRECT_URL`: optional full invite redirect URL; defaults to `<CONNECT_APP_URL>/?invite=1`.
+
+Do not point these values at the existing Scraper hostname. RINGO Connect's production hostname must be chosen and configured separately.
 
 The final invite redirect URL must also be included in Supabase Auth's allowed redirect URLs (for example, `https://app.ringooutbound.com/**`). Supabase silently falls back to its Site URL when a requested redirect is not allowlisted.
 
