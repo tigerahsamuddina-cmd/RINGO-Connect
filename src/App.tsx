@@ -1260,10 +1260,14 @@ function DataTable({ section, contacts, companies, deals, tasks, companyById, co
       id: 'actions',
       header: 'Actions',
       cell: info => {
-        const row = rows.find(r => r.id === info.row.id)
-        if (!row) return null
-        const record: EditableRecord = { id: row.id, kind: section as FormKind, data: { id: row.id } }
-        return actions(section as FormKind, record)
+        const rowId = info.row.id
+        let record: EditableRecord | null = null
+        if (section === 'contacts') record = contacts.find(c => c.id === rowId) || null
+        else if (section === 'companies') record = companies.find(c => c.id === rowId) || null
+        else if (section === 'deals') record = deals.find(d => d.id === rowId) || null
+        else record = tasks.find(t => t.id === rowId) || null
+        if (!record) return null
+        return actions(section as FormKind, record as EditableRecord)
       },
     }
     if (section === 'contacts') return [primary,
@@ -1321,22 +1325,16 @@ function DataTable({ section, contacts, companies, deals, tasks, companyById, co
         </button>}
       </th>))}</tr></thead>
       <tbody>{table.getRowModel().rows.map(row => <tr key={row.id} data-row-id={row.original.id}>
-        {row.getAllCells().map(cell => <td key={cell.id}>{cell.column.columnDef.cell ? <table.FlexRender cell={cell} /> : String(cell.getValue() ?? '—')}</td>)}}
+        {row.getAllCells().map((cell) => {
+          const inner = cell.column.columnDef.cell ? <table.FlexRender cell={cell} /> : (cell.getValue() != null ? String(cell.getValue()) : '—')
+          return <td key={cell.id}>{inner}</td>
+        })}
       </tr>)}</tbody>
     </table>
     <div className="table-footer"><span>{rows.length} {rows.length === 1 ? 'record' : 'records'}</span><span>Click a column heading to sort</span></div>
   </div>
 }
 
-  if (section === 'contacts') return <div className="table-wrap"><table><thead><tr><th>NAME</th><th>ROLE</th><th>COMPANY</th><th>EMAIL</th><th>STAGE</th><th>OWNER</th><th>ACTIONS</th></tr></thead><tbody>{contacts.map(c => <tr key={c.id}><td><strong>{c.first_name} {c.last_name}</strong></td><td>{c.title || '—'}</td><td>{c.company_id ? companyById.get(c.company_id) || '—' : '—'}</td><td>{c.email || '—'}</td><td><span className="status-pill">{c.lifecycle_stage}</span></td><td>{c.owner_id ? memberById.get(c.owner_id) || '—' : 'Unassigned'}</td><td>{actions('contact', c)}</td></tr>)}</tbody></table>{contacts.length === 0 && <EmptyTable label="No contacts yet" detail="Add your first contact to start building relationships." />}</div>
-  if (section === 'companies') return <div className="table-wrap"><table><thead><tr><th>COMPANY</th><th>INDUSTRY</th><th>WEBSITE</th><th>LOCATION</th><th>ACTIONS</th></tr></thead><tbody>{companies.map(c => <tr key={c.id}><td><strong>{c.name}</strong></td><td>{c.industry || '—'}</td><td>{c.website || '—'}</td><td>{c.location || '—'}</td><td>{actions('company', c)}</td></tr>)}</tbody></table>{companies.length === 0 && <EmptyTable label="No companies yet" detail="Add a company to organize your customer relationships." />}</div>
-  if (section === 'deals') return <div className="table-wrap"><table><thead><tr><th>DEAL</th><th>COMPANY</th><th>STAGE</th><th>VALUE</th><th>OWNER</th><th>ACTIONS</th></tr></thead><tbody>{deals.map(d => <tr key={d.id}><td><strong>{d.title}</strong></td><td>{d.company_id ? companyById.get(d.company_id) || '—' : '—'}</td><td><span className="status-pill">{d.stage}</span></td><td>{formatMoney(Number(d.amount), d.currency)}</td><td>{d.owner_id ? memberById.get(d.owner_id) || '—' : 'Unassigned'}</td><td>{actions('deal', d)}</td></tr>)}</tbody></table>{deals.length === 0 && <EmptyTable label="No deals yet" detail="Create a deal to start tracking your pipeline." />}</div>
-  return <div className="table-wrap"><table><thead><tr><th>TASK</th><th>STATUS</th><th>PRIORITY</th><th>ASSIGNED TO</th><th>RELATED RECORDS</th><th>DUE DATE</th><th>ACTIONS</th></tr></thead><tbody>{tasks.map(t => <tr key={t.id}><td><strong>{t.title}</strong></td><td><span className="status-pill">{t.status}</span></td><td>{t.priority}</td><td>{t.assigned_to ? memberById.get(t.assigned_to) || '—' : 'Unassigned'}</td><td>{[
-        t.related_company_id ? `Company: ${companyById.get(t.related_company_id) || '—'}` : '',
-        t.related_contact_id ? `Contact: ${contactById.get(t.related_contact_id) || '—'}` : '',
-        t.related_deal_id ? `Deal: ${dealById.get(t.related_deal_id) || '—'}` : '',
-      ].filter(Boolean).join(' · ') || '—'}</td><td>{t.due_at ? new Date(t.due_at).toLocaleDateString() : '—'}</td><td>{actions('task', t)}</td></tr>)}</tbody></table>{tasks.length === 0 && <EmptyTable label="No tasks yet" detail="Create a task to plan your next step." />}</div>
-}
 function ActivityFeed({ activities, memberById, companyById, contactById, loading, workspaceName }: {
   activities: ActivityItem[]
   memberById: Map<string, string>
