@@ -180,3 +180,10 @@ td { color:#526174; border-top-color:rgba(148,163,184,.20); }
 .modal-form textarea{resize:vertical;min-height:76px}
 .modal-form button:disabled{opacity:.65;cursor:not-allowed}
 @media(max-width:720px){.record-actions{gap:4px}.record-action{height:27px;width:27px}}
+
+
+/* CRM list actions */
+.section-actions{display:flex;align-items:center;justify-content:flex-end;gap:9px;flex-wrap:wrap}
+.section-actions .button{white-space:nowrap}
+.section-actions .button:disabled{opacity:.65;cursor:wait}
+@media(max-width:640px){.section-heading{flex-direction:column;align-items:stretch}.section-actions{justify-content:flex-start}}
