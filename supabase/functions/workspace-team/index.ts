@@ -1,3 +1,5 @@
+import { readApiKey, serviceKeyHeaders } from "../_shared/supabase_api_keys.ts";
+
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), {
     status,
@@ -22,33 +24,7 @@ function corsHeaders(): Record<string, string> {
   };
 }
 
-function readKey(primaryName: string, keyMapName: string): string {
-  // Prefer the current opaque API keys. Supabase keeps the legacy JWT-based
-  // variables available during migration, but those keys are being phased out.
-  const rawMap = Deno.env.get(keyMapName);
-  if (rawMap) {
-    try {
-      const keys = JSON.parse(rawMap) as Record<string, string>;
-      if (typeof keys.default === "string" && keys.default) return keys.default;
-    } catch {
-      // Fall through to the legacy variable for projects not yet migrated.
-    }
-  }
-  return Deno.env.get(primaryName) ?? "";
-}
 
-/**
- * New sb_secret_* keys are opaque API keys, not JWTs. They must be sent only
- * in the apikey header. Legacy service_role JWT keys also need Authorization
- * so PostgREST and Auth Admin receive the service_role claim.
- */
-function serviceKeyHeaders(serviceKey: string): Record<string, string> {
-  const headers: Record<string, string> = { apikey: serviceKey };
-  if (!serviceKey.startsWith("sb_secret_")) {
-    headers.Authorization = `Bearer ${serviceKey}`;
-  }
-  return headers;
-}
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -361,8 +337,8 @@ Deno.serve(async (request: Request) => {
   if (!bearer) return json({ error: "Sign in to RINGO Connect first." }, 401, headers);
 
   const supabaseUrl = (Deno.env.get("SUPABASE_URL") ?? "").replace(/\/+$/, "");
-  const publishableKey = readKey("SUPABASE_ANON_KEY", "SUPABASE_PUBLISHABLE_KEYS");
-  const serviceKey = readKey("SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_SECRET_KEYS");
+  const publishableKey = readApiKey("SUPABASE_ANON_KEY", "SUPABASE_PUBLISHABLE_KEYS", (name) => Deno.env.get(name));
+  const serviceKey = readApiKey("SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_SECRET_KEYS", (name) => Deno.env.get(name));
   if (!supabaseUrl || !publishableKey || !serviceKey) {
     return json({ error: "The secure team management service is not configured." }, 503, headers);
   }
