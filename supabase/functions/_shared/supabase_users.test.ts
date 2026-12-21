@@ -63,3 +63,11 @@ Deno.test("stops after the final partial page when the email is absent", async (
   assert(result.user === null && !result.failed, "expected a clean not-found result");
   assert(requests.length === 2, "expected pagination to stop after a partial page");
 });
+
+Deno.test("returns a lookup failure when a page loader throws", async () => {
+  const result = await findAuthUserAcrossPages("target@example.com", async () => {
+    throw new Error("network unavailable");
+  });
+  assert(result.failed, "expected network errors to become failed lookups");
+  assert(result.user === null, "a network error must not return a user");
+});
