@@ -107,28 +107,67 @@ function WorkspaceSetup({ onCreated }: { onCreated: () => void }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   async function submit(event: FormEvent) {
-    event.preventDefault(); setBusy(true); setError('')
-    const { error: rpcError } = await supabase.rpc('create_workspace', { p_name: name.trim() })
-    setBusy(false)
-    if (rpcError) setError(rpcError.message)
-    else onCreated()
+    event.preventDefault()
+    setBusy(true)
+    setError('')
+    try {
+      const { error: rpcError } = await supabase.rpc('create_workspace', { p_name: name.trim() })
+      if (rpcError) throw rpcError
+      onCreated()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Your workspace could not be created. Please try again.')
+    } finally {
+      setBusy(false)
+    }
   }
+
   return <main className="setup-shell">
-    <div className="setup-card">
-      <div className="brand-lockup"><div className="brand-mark">R</div><span>RINGO <b>CONNECT</b></span></div>
-      <div className="eyebrow">YOUR BUSINESS STARTS HERE</div>
-      <h1>Create your workspace</h1>
-      <p className="muted">A workspace keeps your company's CRM data and team access together.</p>
-      {error && <div className="alert error">{error}</div>}
-      <form onSubmit={submit} className="form-stack">
-        <label>Company or workspace name<input value={name} onChange={e => setName(e.target.value)} required minLength={2} maxLength={80} placeholder="Acme, Inc." /></label>
-        <button className="button primary full" disabled={busy}>{busy ? <LoaderCircle className="spin" size={17} /> : null} Create workspace <span>→</span></button>
-      </form>
-      <p className="setup-note">You will become the workspace owner. You can invite teammates later.</p>
+    <div className="setup-layout">
+      <section className="setup-story">
+        <div className="brand-lockup setup-brand"><div className="brand-mark large">R</div><span>RINGO <b>CONNECT</b></span></div>
+        <div className="setup-story-copy">
+          <div className="eyebrow light">THE WORKSPACE FOR AMBITION</div>
+          <h1>Your business,<br /><em>beautifully connected.</em></h1>
+          <p>Bring your customers, team and opportunities into one clear, considered workspace.</p>
+          <div className="setup-highlights">
+            <div><span className="setup-highlight-icon"><Building2 size={17} /></span><span><strong>One business view</strong><small>Companies, contacts and deals together.</small></span></div>
+            <div><span className="setup-highlight-icon"><UsersRound size={17} /></span><span><strong>Your team, aligned</strong><small>Shared context with workspace-level access.</small></span></div>
+            <div><span className="setup-highlight-icon"><Sparkles size={17} /></span><span><strong>Room to grow</strong><small>CRM and prospecting, designed to connect.</small></span></div>
+          </div>
+        </div>
+        <div className="setup-orbit" aria-hidden="true">
+          <div className="setup-orbit-ring ring-a" /><div className="setup-orbit-ring ring-b" /><div className="setup-orbit-ring ring-c" />
+          <div className="setup-orbit-core"><span>R</span></div>
+          <i className="setup-orbit-node orbit-node-a" /><i className="setup-orbit-node orbit-node-b" /><i className="setup-orbit-node orbit-node-c" />
+        </div>
+        <div className="setup-story-foot"><span className="setup-live-dot" /> ONE CONNECTED PLACE TO MOVE BUSINESS FORWARD</div>
+      </section>
+
+      <section className="setup-main">
+        <div className="setup-progress"><span>01</span><div><strong>WORKSPACE SETUP</strong><small>YOUR FIRST STEP WITH RINGO CONNECT</small></div><i /></div>
+        <div className="setup-card">
+          <div className="eyebrow">A BETTER WAY TO WORK TOGETHER</div>
+          <h1>Create your workspace</h1>
+          <p className="muted">Start with your company name. We’ll create a private home for your business data and team.</p>
+          {error && <div className="alert error">{error}</div>}
+          <form onSubmit={submit} className="form-stack setup-form">
+            <label>Company or workspace name
+              <input value={name} onChange={e => setName(e.target.value)} required minLength={2} maxLength={80} placeholder="e.g. Acme Studio" autoFocus />
+            </label>
+            <div className="setup-input-hint">You can change how your workspace is presented as your team grows.</div>
+            <button className="button primary full setup-submit" disabled={busy || name.trim().length < 2}>
+              {busy ? <LoaderCircle className="spin" size={17} /> : null}
+              <span>{busy ? 'Creating your workspace' : 'Create workspace'}</span>
+              {!busy && <span className="setup-submit-arrow">→</span>}
+            </button>
+          </form>
+          <div className="setup-owner-note"><span className="setup-owner-shield">✓</span><p><strong>You’ll be the workspace owner.</strong><small>Invite teammates and manage access whenever you’re ready.</small></p></div>
+        </div>
+        <div className="setup-footnote"><span>✦</span> Thoughtfully built for ambitious teams <i /> Secure workspace access</div>
+      </section>
     </div>
   </main>
 }
-
 export default function App() {
   const [session, setSession] = useState<Session | null>(null)
   const [authLoading, setAuthLoading] = useState(true)
