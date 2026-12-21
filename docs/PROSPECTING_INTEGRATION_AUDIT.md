@@ -40,3 +40,14 @@ Do not connect the browser directly to the Scraper API and do not expose its ses
 - The current Scraper database, credentials, and deployment were not modified.
 - No production records or secrets were copied.
 - This audit is based on source inspection; the Scraper has not yet been modified or deployed for multi-tenancy.
+
+## Server-side handshake implementation (21 December 2026)
+
+A Supabase Edge Function now provides the Connect-side handshake at `scraper-integration`. It accepts the caller's Supabase Auth JWT, resolves the user with the Auth API, checks the requested workspace membership from `workspace_members`, signs a 60-second workspace-scoped HS256 token, and calls the Scraper context endpoint server-to-server. The signed token is never returned to the browser. The function uses the Supabase service key only inside the Edge Function and never trusts client-supplied user IDs or roles.
+
+Required Edge Function secrets/configuration (not yet set or deployed):
+- `CONNECT_INTEGRATION_SECRET` — at least 32 random bytes, same value as the Scraper Railway variable.
+- `SCRAPER_API_URL` — Scraper API base URL.
+- `CONNECT_ALLOWED_ORIGINS` — comma-separated approved Connect origins.
+
+The function currently tests only the authentication handshake. It does not yet expose campaign CRUD, discovery runs, results, or imports. Its default Supabase JWT gateway verification must remain enabled.
