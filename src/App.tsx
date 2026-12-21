@@ -522,6 +522,21 @@ function Prospecting({ workspace, onNotice }: {
 
   const activeCampaign = campaigns.find(campaign => campaign.id === activeCampaignId)
 
+  async function importResult(resultId: string) {
+    try {
+      const imported = await invokeScraper<{ imported: boolean; already_imported?: boolean; company_id?: string; contacts_imported?: number }>(
+        workspace.id,
+        { action: 'import_result', result_id: resultId },
+      )
+      if (activeCampaignId) await loadResults(activeCampaignId)
+      onNotice(imported.already_imported
+        ? 'This prospect was already imported into your CRM.'
+        : `Company imported into CRM. ${imported.contacts_imported || 0} contacts imported.`)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'The prospect could not be imported into your CRM.')
+    }
+  }
+
   return <section className="prospecting-page">
     <div className="section-heading prospecting-heading">
       <div>
@@ -616,7 +631,7 @@ function Prospecting({ workspace, onNotice }: {
             <td>{result.score}</td>
             <td>{result.source_names.join(', ') || '—'}</td>
             <td><span className="status-pill">{result.review_status}</span></td>
-            <td>{result.review_status === 'pending' ? <div className="prospecting-form-actions"><button className="button secondary" onClick={() => void reviewResult(result.id, 'rejected')}>Reject</button><button className="button primary" onClick={() => void reviewResult(result.id, 'approved')}>Approve</button></div> : result.review_status === 'approved' ? 'Approved' : result.review_status === 'imported' ? 'Imported' : 'Rejected'}</td>
+            <td>{result.review_status === 'pending' ? <div className="prospecting-form-actions"><button className="button secondary" onClick={() => void reviewResult(result.id, 'rejected')}>Reject</button><button className="button primary" onClick={() => void reviewResult(result.id, 'approved')}>Approve</button></div> : result.review_status === 'approved' ? <button className="button primary" onClick={() => void importResult(result.id)}>Import to CRM</button> : result.review_status === 'imported' ? 'Imported' : 'Rejected'}</td>
           </tr>)}
         </tbody></table></div>
       }
