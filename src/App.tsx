@@ -3,11 +3,19 @@ import type { FormEvent } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import {
   Activity, ArrowDownRight, ArrowUpRight, Bell, Building2, Check, CheckSquare,
-  ChevronDown, CircleHelp, Clock3, ContactRound, Handshake, LayoutDashboard,
-  LoaderCircle, LogOut, Menu, Plus, Search, Settings2, Sparkles, Users, UsersRound, Radar,
-  X,
+  ChevronDown, ChevronRight, CircleHelp, Clock3, ContactRound, Handshake, LayoutDashboard,
+  LoaderCircle, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Plus, Search, Settings2,
+  Sparkles, Sun, Users, UsersRound, Radar, X,
 } from 'lucide-react'
 import { supabase } from './lib/supabase'
+import { Command } from 'cmdk'
+import {
+  flexRender,
+  getCoreRowModel,
+  getSortedRowModel,
+  useReactTable,
+} from '@tanstack/react-table'
+import type { ColumnDef, SortingState } from '@tanstack/react-table'
 
 type Workspace = { id: string; name: string; slug: string; role: string }
 type Company = { id: string; name: string; website: string | null; industry: string | null; location: string | null }
@@ -46,7 +54,9 @@ function AuthScreen() {
 
   async function submit(event: FormEvent) {
     event.preventDefault()
-    setBusy(true); setError(''); setMessage('')
+    setBusy(true)
+    setError('')
+    setMessage('')
     try {
       if (mode === 'signup') {
         const { data, error: signUpError } = await supabase.auth.signUp({
@@ -55,11 +65,8 @@ function AuthScreen() {
           options: { data: { full_name: name.trim() } },
         })
         if (signUpError) throw signUpError
-        if (!data.session) {
-          setMessage('Check your email to confirm your account, then sign in to continue.')
-        } else {
-          setMessage('Your account is ready. Next, create your workspace.')
-        }
+        if (!data.session) setMessage('Check your email to confirm your account, then sign in.')
+        else setMessage('Your account is ready. Create your workspace next.')
       } else {
         const { error: signInError } = await supabase.auth.signInWithPassword({ email: email.trim(), password })
         if (signInError) throw signInError
@@ -72,31 +79,43 @@ function AuthScreen() {
   }
 
   return (
-    <main className="auth-shell">
-      <section className="auth-brand">
-        <div className="brand-mark large">R</div>
-        <div className="eyebrow">THE CONNECTED WORKSPACE</div>
-        <h1>Make every<br /><em>relationship</em><br />count.</h1>
-        <p>Bring your customers, team, and sales into one clear view.</p>
-        <div className="auth-proof"><span className="proof-dot" /> A smarter way to move business forward</div>
-      </section>
-      <section className="auth-card-wrap">
-        <div className="auth-card">
-          <div className="brand-lockup"><div className="brand-mark">R</div><span>RINGO <b>CONNECT</b></span></div>
-          <div className="eyebrow">{mode === 'signin' ? 'WELCOME BACK' : 'GET STARTED'}</div>
-          <h2>{mode === 'signin' ? 'Sign in to your workspace' : 'Create your account'}</h2>
-          <p className="muted">{mode === 'signin' ? 'Your next customer relationship starts here.' : 'Start with your account. You will create a workspace next.'}</p>
-          {error && <div className="alert error">{error}</div>}
-          {message && <div className="alert success">{message}</div>}
-          <form onSubmit={submit} className="form-stack">
-            {mode === 'signup' && <label>Full name<input value={name} onChange={e => setName(e.target.value)} required autoComplete="name" placeholder="Your name" /></label>}
-            <label>Work email<input type="email" value={email} onChange={e => setEmail(e.target.value)} required autoComplete="email" placeholder="you@company.com" /></label>
-            <label>Password<input type="password" value={password} onChange={e => setPassword(e.target.value)} required minLength={8} autoComplete={mode === 'signin' ? 'current-password' : 'new-password'} placeholder="At least 8 characters" /></label>
-            <button className="button primary full" disabled={busy}>{busy ? <LoaderCircle className="spin" size={17} /> : null}{mode === 'signin' ? 'Sign in' : 'Create account'} <span>→</span></button>
-          </form>
-          <div className="auth-switch">{mode === 'signin' ? 'New to RINGO Connect?' : 'Already have an account?'} <button onClick={() => { setMode(mode === 'signin' ? 'signup' : 'signin'); setError(''); setMessage('') }}>{mode === 'signin' ? 'Create an account' : 'Sign in'}</button></div>
-          <div className="auth-foot"><CircleHelp size={14} /> Secure workspace access</div>
+    <main className="auth-shell ns-auth">
+      <div className="auth-grid" aria-hidden="true" />
+      <section className="auth-frame">
+        <div className="auth-brandline">
+          <img src="/ringo-emblem.png" alt="" width="44" height="44" />
+          <span><strong>RINGO</strong><small>CONNECT</small></span>
         </div>
+        <div className="auth-intro">
+          <div className="ns-eyebrow">YOUR BUSINESS, IN SYNC</div>
+          <h1>Every relationship.<br />One clear picture.</h1>
+          <p>Manage customers, opportunities and the work that moves them forward.</p>
+        </div>
+        <section className="auth-card">
+          <div className="auth-card-heading">
+            <div><span className="auth-kicker">{mode === 'signin' ? 'ACCOUNT ACCESS' : 'GET STARTED'}</span><h2>{mode === 'signin' ? 'Sign in to RINGO' : 'Create your account'}</h2></div>
+            <span className="auth-secure"><i /> SECURE</span>
+          </div>
+          {error && <div className="alert error" role="alert">{error}</div>}
+          {message && <div className="alert success" role="status">{message}</div>}
+          <form onSubmit={submit} className="form-stack auth-form">
+            {mode === 'signup' && <label>Full name<input name="full_name" value={name} onChange={e => setName(e.target.value)} required autoComplete="name" placeholder="Your name…" /></label>}
+            <label>Work email<input name="email" type="email" value={email} onChange={e => setEmail(e.target.value)} required autoComplete="email" spellCheck={false} placeholder="you@company.com" /></label>
+            <label>Password<input name="password" type="password" value={password} onChange={e => setPassword(e.target.value)} required minLength={8} autoComplete={mode === 'signin' ? 'current-password' : 'new-password'} placeholder="At least 8 characters" /></label>
+            <button className="button primary full auth-submit" disabled={busy}>
+              {busy ? <LoaderCircle className="spin" size={17} /> : null}
+              <span>{busy ? 'Please wait…' : mode === 'signin' ? 'Sign in' : 'Create account'}</span>
+              {!busy && <ChevronRight size={17} />}
+            </button>
+          </form>
+          <div className="auth-switch">
+            {mode === 'signin' ? 'New to RINGO Connect?' : 'Already have an account?'}
+            <button type="button" onClick={() => { setMode(mode === 'signin' ? 'signup' : 'signin'); setError(''); setMessage('') }}>
+              {mode === 'signin' ? 'Create an account' : 'Sign in'}
+            </button>
+          </div>
+        </section>
+        <div className="auth-foot"><span /> PRIVATE WORKSPACE ACCESS <i /> BUILT FOR TEAMS</div>
       </section>
     </main>
   )
@@ -115,59 +134,34 @@ function WorkspaceSetup({ onCreated }: { onCreated: () => void }) {
       if (rpcError) throw rpcError
       onCreated()
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Your workspace could not be created. Please try again.')
+      setError(e instanceof Error ? e.message : 'The workspace could not be created.')
     } finally {
       setBusy(false)
     }
   }
-
-  return <main className="setup-shell">
-    <div className="setup-layout">
-      <section className="setup-story">
-        <div className="brand-lockup setup-brand"><div className="brand-mark large">R</div><span>RINGO <b>CONNECT</b></span></div>
-        <div className="setup-story-copy">
-          <div className="eyebrow light">THE WORKSPACE FOR AMBITION</div>
-          <h1>Your business,<br /><em>beautifully connected.</em></h1>
-          <p>Bring your customers, team and opportunities into one clear, considered workspace.</p>
-          <div className="setup-highlights">
-            <div><span className="setup-highlight-icon"><Building2 size={17} /></span><span><strong>One business view</strong><small>Companies, contacts and deals together.</small></span></div>
-            <div><span className="setup-highlight-icon"><UsersRound size={17} /></span><span><strong>Your team, aligned</strong><small>Shared context with workspace-level access.</small></span></div>
-            <div><span className="setup-highlight-icon"><Sparkles size={17} /></span><span><strong>Room to grow</strong><small>CRM and prospecting, designed to connect.</small></span></div>
-          </div>
-        </div>
-        <div className="setup-orbit" aria-hidden="true">
-          <div className="setup-orbit-ring ring-a" /><div className="setup-orbit-ring ring-b" /><div className="setup-orbit-ring ring-c" />
-          <div className="setup-orbit-core"><span>R</span></div>
-          <i className="setup-orbit-node orbit-node-a" /><i className="setup-orbit-node orbit-node-b" /><i className="setup-orbit-node orbit-node-c" />
-        </div>
-        <div className="setup-story-foot"><span className="setup-live-dot" /> ONE CONNECTED PLACE TO MOVE BUSINESS FORWARD</div>
+  return (
+    <main className="setup-shell ns-setup">
+      <div className="setup-grid" aria-hidden="true" />
+      <section className="setup-card">
+        <div className="auth-brandline"><img src="/ringo-emblem.png" alt="" width="42" height="42" /><span><strong>RINGO</strong><small>CONNECT</small></span></div>
+        <div className="ns-eyebrow">YOUR WORKSPACE</div>
+        <h1>Start with your business.</h1>
+        <p className="setup-intro">Create a private home for your company's customers, pipeline and team.</p>
+        {error && <div className="alert error" role="alert">{error}</div>}
+        <form onSubmit={submit} className="form-stack setup-form">
+          <label>Company or workspace name<input name="workspace_name" value={name} onChange={e => setName(e.target.value)} required minLength={2} maxLength={80} autoComplete="organization" placeholder="e.g. Acme Group…" /></label>
+          <button className="button primary full" disabled={busy || name.trim().length < 2}>
+            {busy ? <LoaderCircle className="spin" size={17} /> : null}
+            <span>{busy ? 'Creating workspace…' : 'Create workspace'}</span>
+            {!busy && <ChevronRight size={17} />}
+          </button>
+        </form>
+        <div className="setup-owner-note"><span><Check size={14} /></span><div><strong>You'll be the workspace owner</strong><small>Invite teammates and manage access from Settings.</small></div></div>
       </section>
-
-      <section className="setup-main">
-        <div className="setup-progress"><span>01</span><div><strong>WORKSPACE SETUP</strong><small>YOUR FIRST STEP WITH RINGO CONNECT</small></div><i /></div>
-        <div className="setup-card">
-          <div className="eyebrow">A BETTER WAY TO WORK TOGETHER</div>
-          <h1>Create your workspace</h1>
-          <p className="muted">Start with your company name. We’ll create a private home for your business data and team.</p>
-          {error && <div className="alert error">{error}</div>}
-          <form onSubmit={submit} className="form-stack setup-form">
-            <label>Company or workspace name
-              <input value={name} onChange={e => setName(e.target.value)} required minLength={2} maxLength={80} placeholder="e.g. Acme Studio" autoFocus />
-            </label>
-            <div className="setup-input-hint">You can change how your workspace is presented as your team grows.</div>
-            <button className="button primary full setup-submit" disabled={busy || name.trim().length < 2}>
-              {busy ? <LoaderCircle className="spin" size={17} /> : null}
-              <span>{busy ? 'Creating your workspace' : 'Create workspace'}</span>
-              {!busy && <span className="setup-submit-arrow">→</span>}
-            </button>
-          </form>
-          <div className="setup-owner-note"><span className="setup-owner-shield">✓</span><p><strong>You’ll be the workspace owner.</strong><small>Invite teammates and manage access whenever you’re ready.</small></p></div>
-        </div>
-        <div className="setup-footnote"><span>✦</span> Thoughtfully built for ambitious teams <i /> Secure workspace access</div>
-      </section>
-    </div>
-  </main>
+    </main>
+  )
 }
+
 export default function App() {
   const [session, setSession] = useState<Session | null>(null)
   const [authLoading, setAuthLoading] = useState(true)
@@ -184,12 +178,40 @@ export default function App() {
   const [showForm, setShowForm] = useState<FormKind | null>(null)
   const [query, setQuery] = useState('')
   const [mobileNav, setMobileNav] = useState(false)
+  const [pinned, setPinned] = useState(() => {
+    try { return localStorage.getItem('ringo-connect-rail-pinned') === '1' } catch { return false }
+  })
+  const [look, setLook] = useState<'night' | 'day'>(() => {
+    try { return localStorage.getItem('ringo-connect-look') === 'day' ? 'day' : 'night' } catch { return 'night' }
+  })
+  const [commandOpen, setCommandOpen] = useState(false)
   const [notice, setNotice] = useState('')
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => { setSession(data.session); setAuthLoading(false) })
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, nextSession) => setSession(nextSession))
     return () => subscription.unsubscribe()
+  }, [])
+
+  useEffect(() => {
+    document.documentElement.dataset.look = look
+    document.documentElement.style.colorScheme = look === 'night' ? 'dark' : 'light'
+    try { localStorage.setItem('ringo-connect-look', look) } catch { /* storage can be disabled */ }
+  }, [look])
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault()
+        setCommandOpen(value => !value)
+      }
+      if (event.key === 'Escape') {
+        setCommandOpen(false)
+        setMobileNav(false)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
   }, [])
 
   const loadWorkspaces = useCallback(async () => {
@@ -295,75 +317,390 @@ export default function App() {
   if (!workspace) return <div className="screen-loader"><LoaderCircle className="spin" /></div>
 
   const currentTitle = navItems.find(item => item.id === section)?.label || 'Overview'
+  const groupName = section === 'overview' || section === 'tasks' || section === 'activities'
+    ? 'TODAY'
+    : section === 'companies' || section === 'contacts'
+      ? 'CUSTOMERS'
+      : section === 'deals' || section === 'prospecting'
+        ? 'GROWTH'
+        : 'WORKSPACE'
   const addKind: FormKind | null = section === 'contacts' ? 'contact' : section === 'companies' ? 'company' : section === 'deals' ? 'deal' : section === 'tasks' ? 'task' : null
+  const groupedNav = [
+    { label: 'TODAY', items: navItems.filter(item => ['overview', 'tasks', 'activities'].includes(item.id)) },
+    { label: 'CUSTOMERS', items: navItems.filter(item => ['companies', 'contacts'].includes(item.id)) },
+    { label: 'GROWTH', items: navItems.filter(item => ['deals', 'prospecting'].includes(item.id)) },
+    { label: 'WORKSPACE', items: navItems.filter(item => ['team', 'settings'].includes(item.id)) },
+  ]
+  const initial = (session.user.user_metadata?.full_name || session.user.email || 'U').slice(0, 1).toUpperCase()
 
-  return <div className="app-shell">
-    <aside className={`sidebar ${mobileNav ? 'open' : ''}`}>
-      <div className="sidebar-brand"><div className="brand-mark">R</div><span>RINGO <b>CONNECT</b></span></div>
-      <div className="workspace-switch">
+  function navigateTo(next: Section) {
+    setSection(next)
+    setQuery('')
+    setMobileNav(false)
+    setCommandOpen(false)
+  }
+
+  return <div className={'app-shell ns-shell ' + (pinned ? 'pinned' : '')}>
+    <div className="ns-bg" aria-hidden="true" />
+    <a href="#main-content" className="ns-skip">Skip to content</a>
+
+    <aside className={'sidebar ns-rail ' + (mobileNav ? 'm-open' : '') + (pinned ? ' pinned' : '')} aria-label="Main navigation">
+      <div className="sidebar-brand ns-brand">
+        <img src="/ringo-emblem.png" alt="" width="42" height="42" className="ns-logo" />
+        <span className="lb"><b>RINGO CONNECT</b><small>WORKSPACE</small></span>
+      </div>
+
+      <div className="workspace-switch ns-workspace">
         <div className="workspace-avatar">{workspace.name.slice(0, 1).toUpperCase()}</div>
-        <div className="workspace-label"><small>WORKSPACE</small><strong>{workspace.name}</strong></div>
-        <ChevronDown size={16} />
+        <div className="workspace-label lb"><small>WORKSPACE</small><strong>{workspace.name}</strong></div>
+        <ChevronDown size={15} aria-hidden="true" />
         {workspaces.length > 1 && <select aria-label="Switch workspace" value={workspace.id} onChange={e => setWorkspace(workspaces.find(w => w.id === e.target.value) || null)}>{workspaces.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}</select>}
       </div>
-      <div className="nav-caption">WORKSPACE</div>
-      <nav>{navItems.map(item => <button key={item.id} className={section === item.id ? 'nav-item active' : 'nav-item'} onClick={() => { setSection(item.id); setQuery(''); setMobileNav(false) }}><item.icon size={18} /><span>{item.label}</span>{item.id === 'tasks' && tasks.filter(t => t.status !== 'done').length > 0 && <i>{tasks.filter(t => t.status !== 'done').length}</i>}</button>)}</nav>
-      <div className="sidebar-bottom">
-        <div className="nav-caption">PREFERENCES</div>
-        <button className="nav-item" onClick={() => setNotice('Help center is coming soon.')}><CircleHelp size={18} /><span>Help & support</span></button>
-        <div className="user-card"><div className="user-avatar">{(session.user.user_metadata?.full_name || session.user.email || 'U').slice(0, 1).toUpperCase()}</div><div className="user-meta"><strong>{session.user.user_metadata?.full_name || 'Your account'}</strong><small>{session.user.email}</small></div><button aria-label="Sign out" onClick={() => supabase.auth.signOut()}><LogOut size={16} /></button></div>
+
+      <nav className="ns-scroll" aria-label="Workspace pages">
+        {groupedNav.map(group => <div className="nav-group" key={group.label}>
+          <div className="nav-caption ns-grp"><span className="lb">{group.label}</span></div>
+          {group.items.map(item => <button
+            type="button"
+            key={item.id}
+            className={'nav-item ns-i ' + (section === item.id ? 'active' : '')}
+            data-on={section === item.id}
+            onClick={() => navigateTo(item.id)}
+            aria-current={section === item.id ? 'page' : undefined}
+            title={item.label}
+          >
+            <item.icon size={18} strokeWidth={1.8} />
+            <span className="lb">{item.label}</span>
+            {item.id === 'tasks' && tasks.filter(t => t.status !== 'done').length > 0 && <i className="lb">{tasks.filter(t => t.status !== 'done').length}</i>}
+          </button>)}
+        </div>)}
+      </nav>
+
+      <div className="sidebar-bottom ns-rail-bottom">
+        <div className="user-card ns-user">
+          <div className="user-avatar">{initial}</div>
+          <div className="user-meta lb"><strong>{session.user.user_metadata?.full_name || 'Your account'}</strong><small>{session.user.email}</small></div>
+          <button type="button" aria-label="Sign out" title="Sign out" onClick={() => supabase.auth.signOut()}><LogOut size={16} /></button>
+        </div>
+        <button type="button" className="nav-item ns-i ns-pin" onClick={() => setPinned(value => {
+          const next = !value
+          try { localStorage.setItem('ringo-connect-rail-pinned', next ? '1' : '0') } catch { /* storage can be disabled */ }
+          return next
+        })} aria-pressed={pinned} aria-label={pinned ? 'Collapse sidebar' : 'Keep sidebar open'} title={pinned ? 'Collapse sidebar' : 'Keep sidebar open'}>
+          {pinned ? <PanelLeftClose size={18} /> : <PanelLeftOpen size={18} />}
+          <span className="lb">{pinned ? 'Collapse navigation' : 'Keep navigation open'}</span>
+        </button>
       </div>
     </aside>
-    {mobileNav && <button className="mobile-backdrop" onClick={() => setMobileNav(false)} aria-label="Close navigation" />}
-    <main className="main-area">
-      <header className="topbar">
-        <button className="mobile-menu icon-button" onClick={() => setMobileNav(true)}><Menu size={20} /></button>
-        <div><div className="breadcrumb">WORKSPACE <span>/</span> {currentTitle.toUpperCase()}</div><h1>{currentTitle}</h1></div>
-        <div className="topbar-actions"><div className="search-box"><Search size={16} /><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search this workspace..." /></div><button className="icon-button" onClick={() => setNotice('You are all caught up.')} aria-label="Notifications"><Bell size={18} /></button><div className="top-avatar">{(session.user.user_metadata?.full_name || session.user.email || 'U').slice(0, 1).toUpperCase()}</div></div>
+
+    {mobileNav && <button className="mobile-backdrop ns-scrim" onClick={() => setMobileNav(false)} aria-label="Close navigation" />}
+
+    <main className="main-area ns-main" id="main-content">
+      <header className="topbar ns-head">
+        <div className="ns-top">
+          <button type="button" className="mobile-menu icon-button ns-icon-btn ns-burger" onClick={() => setMobileNav(value => !value)} aria-label={mobileNav ? 'Close navigation' : 'Open navigation'} aria-expanded={mobileNav}>
+            {mobileNav ? <X size={19} /> : <Menu size={19} />}
+          </button>
+          <div className="ns-heading-path"><span>{groupName}</span><b>{currentTitle}</b></div>
+          <button type="button" className="search-box ns-search" onClick={() => setCommandOpen(true)} aria-label="Open command search">
+            <Search size={16} /><span>Jump to a page or search records</span><kbd>Ctrl K</kbd>
+          </button>
+          <div className="topbar-actions ns-top-actions">
+            <label className="workspace-search">
+              <Search size={15} aria-hidden="true" />
+              <input aria-label="Filter current view" value={query} onChange={e => setQuery(e.target.value)} placeholder="Filter this view…" />
+            </label>
+            <button type="button" className="icon-button ns-icon-btn" onClick={() => setNotice('Notifications will appear here as workspace activity grows.')} aria-label="Notifications" title="Notifications"><Bell size={17} /></button>
+            <button type="button" className="icon-button ns-icon-btn" onClick={() => setLook(value => value === 'night' ? 'day' : 'night')} aria-label={look === 'night' ? 'Switch to light theme' : 'Switch to night theme'} title={look === 'night' ? 'Light theme' : 'Night theme'}>
+              {look === 'night' ? <Sun size={17} /> : <Moon size={17} />}
+            </button>
+            <div className="top-avatar ns-top-avatar" title={session.user.email || 'Account'}>{initial}</div>
+          </div>
+        </div>
+        <div className="ns-ticker">
+          <span className="ns-live"><i /> PRIVATE WORKSPACE</span>
+          <span className="ns-ticker-label">{workspace.name}</span>
+          <span className="ns-ticker-role">{workspace.role.toUpperCase()} ACCESS</span>
+        </div>
       </header>
-      {notice && <div className="notice"><span>{notice}</span><button onClick={() => setNotice('')}><X size={15} /></button></div>}
-      <div className="content">
-        {section === 'overview' && <Overview companies={companies} contacts={contacts} deals={deals} tasks={tasks} totalPipeline={totalPipeline} companyById={companyById} loading={loading} />}
+
+      {notice && <div className="notice ns-notice" role="status" aria-live="polite"><span>{notice}</span><button type="button" onClick={() => setNotice('')} aria-label="Dismiss notification"><X size={15} /></button></div>}
+
+      <div className="content ns-page">
+        {section === 'overview' && <Overview
+          companies={companies} contacts={contacts} deals={deals} tasks={tasks}
+          activities={activities} totalPipeline={totalPipeline} companyById={companyById}
+          loading={loading} workspaceName={workspace.name}
+          onNavigate={navigateTo} onCreate={setShowForm}
+        />}
         {section === 'prospecting' && <Prospecting workspace={workspace} onNotice={setNotice} />}
         {section === 'activities' && <ActivityFeed activities={visibleActivities} memberById={memberById} companyById={companyById} contactById={contactById} loading={loading} workspaceName={workspace.name} />}
         {section === 'team' && <TeamPanel members={visibleMembers} loading={loading} workspaceName={workspace.name} />}
         {section === 'settings' && <WorkspaceSettings workspace={workspace} userEmail={session.user.email || ''} memberCount={members.length} />}
         {(['contacts', 'companies', 'deals', 'tasks'] as Section[]).includes(section) && <section className="data-section">
-          <div className="section-heading"><div><div className="eyebrow">YOUR WORKSPACE</div><h2>{currentTitle}</h2><p className="muted">Manage {currentTitle.toLowerCase()} for {workspace.name}.</p></div>{addKind && <button className="button primary" onClick={() => setShowForm(addKind)}><Plus size={17} /> Add {addKind}</button>}</div>
-          {loading ? <div className="empty-state"><LoaderCircle className="spin" /> Loading records...</div> : <DataTable section={section} contacts={visibleContacts} companies={visibleCompanies} deals={visibleDeals} tasks={visibleTasks} companyById={companyById} />}
+          <div className="section-heading ns-page-heading">
+            <div><div className="ns-eyebrow">{groupName}</div><h2>{currentTitle}</h2><p className="muted">Manage {currentTitle.toLowerCase()} for {workspace.name}.</p></div>
+            {addKind && <button className="button primary" onClick={() => setShowForm(addKind)}><Plus size={16} /> Add {addKind}</button>}
+          </div>
+          {loading ? <div className="empty-state"><LoaderCircle className="spin" /> Loading records…</div> : <DataTable section={section} contacts={visibleContacts} companies={visibleCompanies} deals={visibleDeals} tasks={visibleTasks} companyById={companyById} />}
         </section>}
       </div>
     </main>
+
     {showForm && <RecordModal kind={showForm} companies={companies} onClose={() => setShowForm(null)} onSubmit={addRecord} />}
+    {commandOpen && <div className="command-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) setCommandOpen(false) }}>
+      <Command className="command-box" loop>
+        <div className="command-input-wrap"><Search size={18} /><Command.Input autoFocus placeholder="Search RINGO Connect…" /><kbd>ESC</kbd></div>
+        <Command.List>
+          <Command.Empty>No matching pages or actions.</Command.Empty>
+          <Command.Group heading="Navigate">
+            {navItems.map(item => <Command.Item key={item.id} value={item.label} onSelect={() => navigateTo(item.id)}>
+              <item.icon size={16} /><span>{item.label}</span><kbd>↵</kbd>
+            </Command.Item>)}
+          </Command.Group>
+          <Command.Group heading="Create">
+            {(['company', 'contact', 'deal', 'task'] as FormKind[]).map(kind => <Command.Item key={kind} value={'Create ' + kind} onSelect={() => { setShowForm(kind); setCommandOpen(false) }}>
+              <Plus size={16} /><span>New {kind}</span>
+            </Command.Item>)}
+          </Command.Group>
+        </Command.List>
+      </Command>
+    </div>}
   </div>
 }
 
-function Overview({ companies, contacts, deals, tasks, totalPipeline, companyById, loading }: {
-  companies: Company[]; contacts: Contact[]; deals: Deal[]; tasks: Task[]; totalPipeline: number; companyById: Map<string, string>; loading: boolean
+function Overview({ companies, contacts, deals, tasks, activities, totalPipeline, loading, workspaceName, onNavigate, onCreate }: {
+  companies: Company[]
+  contacts: Contact[]
+  deals: Deal[]
+  tasks: Task[]
+  activities: ActivityItem[]
+  totalPipeline: number
+  loading: boolean
+  workspaceName: string
+  onNavigate: (section: Section) => void
+  onCreate: (kind: FormKind) => void
 }) {
-  const openTasks = tasks.filter(t => t.status !== 'done')
-  const cards = [
-    { label: 'Companies', value: companies.length, detail: 'In your workspace', icon: Building2, trend: 'Your business network' },
-    { label: 'Contacts', value: contacts.length, detail: 'People in your CRM', icon: Users, trend: 'Relationships to grow' },
-    { label: 'Open deals', value: deals.filter(d => !['won', 'lost'].includes(d.stage)).length, detail: formatMoney(totalPipeline), icon: Handshake, trend: 'Pipeline value' },
-    { label: 'Open tasks', value: openTasks.length, detail: 'Across your team', icon: CheckSquare, trend: 'Next steps to complete' },
+  const openDeals = deals.filter(deal => !['won', 'lost'].includes(deal.stage))
+  const openTasks = tasks.filter(task => task.status !== 'done').sort((a, b) => {
+    if (!a.due_at) return 1
+    if (!b.due_at) return -1
+    return new Date(a.due_at).getTime() - new Date(b.due_at).getTime()
+  })
+  const stages = ['qualification', 'proposal', 'negotiation', 'won']
+  const stageTone: Record<string, string> = { qualification: 'gold', proposal: 'teal', negotiation: 'violet', won: 'green' }
+  const metrics = [
+    { label: 'Companies', value: companies.length, icon: Building2, note: 'Accounts in this workspace', tone: 'gold' },
+    { label: 'Contacts', value: contacts.length, icon: ContactRound, note: 'People in your network', tone: 'teal' },
+    { label: 'Open deals', value: openDeals.length, icon: Handshake, note: formatMoney(totalPipeline) + ' in pipeline', tone: 'violet' },
+    { label: 'Open tasks', value: openTasks.length, icon: CheckSquare, note: 'Across your team', tone: 'green' },
   ]
-  return <div className="overview">
-    <section className="welcome-banner"><div><div className="eyebrow light">YOUR BUSINESS, CONNECTED</div><h2>Good things happen<br />when everything connects.</h2><p>Here’s what’s happening across your workspace.</p></div><div className="banner-art"><div className="orbit orbit-one" /><div className="orbit orbit-two" /><div className="orbit-core"><Sparkles size={28} /></div><span className="orbit-node node-a" /><span className="orbit-node node-b" /><span className="orbit-node node-c" /></div></section>
-    <div className="metric-grid">{cards.map(card => <article className="metric-card" key={card.label}><div className="metric-top"><span>{card.label}</span><div className="metric-icon"><card.icon size={18} /></div></div><div className="metric-value">{loading ? '—' : card.value}</div><div className="metric-detail">{card.detail}</div><div className="metric-foot"><span className="metric-dot" />{card.trend}</div></article>)}</div>
-    <div className="overview-grid"><section className="panel pipeline-panel"><div className="panel-head"><div><div className="eyebrow">SALES MOMENTUM</div><h3>Deal pipeline</h3></div><span className="panel-chip">LIVE OVERVIEW</span></div><div className="pipeline-total">{formatMoney(totalPipeline)}<span>Potential value</span></div><div className="pipeline-stages">{['qualification', 'proposal', 'negotiation', 'won'].map((stage, i) => { const value = deals.filter(d => d.stage === stage).reduce((sum, d) => sum + Number(d.amount || 0), 0); return <div key={stage} className="stage-row"><span>{stage}</span><div className="stage-track"><i style={{ width: `${totalPipeline ? Math.max(4, value / totalPipeline * 100) : 0}%` }} /></div><strong>{formatMoney(value)}</strong></div> })}</div></section>
-    <section className="panel tasks-panel"><div className="panel-head"><div><div className="eyebrow">STAY IN MOTION</div><h3>Upcoming tasks</h3></div><span className="panel-count">{openTasks.length}</span></div>{openTasks.length === 0 ? <div className="small-empty">Your task list is clear. Add a task to keep momentum going.</div> : openTasks.slice(0, 5).map(task => <div className="task-row" key={task.id}><div className={`task-check ${task.status === 'done' ? 'checked' : ''}`}>{task.status === 'done' && <Check size={12} />}</div><div className="task-info"><strong>{task.title}</strong><small>{task.due_at ? new Date(task.due_at).toLocaleDateString() : 'No due date'} · {task.priority} priority</small></div><Clock3 size={15} className="task-clock" /></div>)}</section></div>
-    <section className="panel getting-started"><div><div className="eyebrow">A GOOD PLACE TO START</div><h3>Build your relationship map</h3><p>Add your companies, bring in contacts, then create deals and tasks to keep every opportunity moving.</p></div><div className="start-steps"><span><b>01</b> Add companies</span><span><b>02</b> Add contacts</span><span><b>03</b> Track deals</span></div></section>
+  const dateText = (value: string) => new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' }).format(new Date(value))
+  const recent = activities.slice(0, 6)
+
+  return <div className="ringo-dashboard">
+    <div className="ns-page-heading dashboard-heading">
+      <div>
+        <div className="ns-eyebrow">WORKSPACE OVERVIEW</div>
+        <h1>Business at a glance</h1>
+        <p>{workspaceName} — customers, pipeline and priorities in one place.</p>
+      </div>
+      <div className="dashboard-actions">
+        <button type="button" className="button secondary" onClick={() => onNavigate('activities')}><Activity size={15} /> Activity</button>
+        <button type="button" className="button primary" onClick={() => onCreate('company')}><Plus size={16} /> Add company</button>
+      </div>
+    </div>
+
+    <div className="metric-grid ns-metric-grid">
+      {metrics.map(metric => <article className={'metric-card ns-metric ' + metric.tone} key={metric.label}>
+        <div className="metric-top"><span>{metric.label}</span><span className="metric-icon"><metric.icon size={17} strokeWidth={1.8} /></span></div>
+        <div className="metric-value ns-mono">{loading ? '—' : metric.value.toLocaleString()}</div>
+        <div className="metric-detail">{metric.note}</div>
+      </article>)}
+    </div>
+
+    <div className="cockpit-grid">
+      <section className="panel ns-panel pipeline-panel">
+        <div className="panel-head">
+          <div><div className="ns-eyebrow">REVENUE</div><h3>Deal pipeline</h3></div>
+          <button type="button" className="ns-text-action" onClick={() => onNavigate('deals')}>View deals <ChevronRight size={14} /></button>
+        </div>
+        <div className="pipeline-summary">
+          <div><small>OPEN PIPELINE VALUE</small><strong className="ns-mono">{formatMoney(totalPipeline)}</strong></div>
+          <span className="pipeline-summary-count">{openDeals.length} open {openDeals.length === 1 ? 'deal' : 'deals'}</span>
+        </div>
+        <div className="pipeline-stages">
+          {stages.map(stage => {
+            const stageDeals = deals.filter(deal => deal.stage === stage)
+            const value = stageDeals.reduce((sum, deal) => sum + Number(deal.amount || 0), 0)
+            const ratio = totalPipeline > 0 ? Math.min(100, value / totalPipeline * 100) : 0
+            return <div className="pipeline-stage" key={stage}>
+              <div className="pipeline-stage-label"><span className={'stage-dot ' + stageTone[stage]} /><span>{stage}</span><strong className="ns-mono">{formatMoney(value)}</strong></div>
+              <div className="pipeline-track"><i className={stageTone[stage]} style={{ width: ratio + '%' }} /></div>
+              <small>{stageDeals.length} {stageDeals.length === 1 ? 'deal' : 'deals'}</small>
+            </div>
+          })}
+        </div>
+        {deals.length === 0 && <div className="panel-empty-inline">Your pipeline is ready. Add a deal to start tracking potential revenue.</div>}
+      </section>
+
+      <section className="panel ns-panel focus-panel">
+        <div className="panel-head">
+          <div><div className="ns-eyebrow">WHAT’S NEXT</div><h3>Priority tasks</h3></div>
+          <button type="button" className="ns-count-badge" onClick={() => onNavigate('tasks')}>{openTasks.length}</button>
+        </div>
+        {openTasks.length === 0 ? <div className="panel-empty"><CheckSquare size={22} /><strong>Nothing waiting on you</strong><span>Create a task to keep the next step visible.</span><button type="button" className="ns-text-action" onClick={() => onCreate('task')}>Create a task <ChevronRight size={14} /></button></div> :
+          <div className="priority-list">{openTasks.slice(0, 5).map(task => <article className="priority-item" key={task.id}>
+            <span className={'priority-mark ' + task.priority} />
+            <div className="priority-copy"><strong>{task.title}</strong><small>{task.due_at ? 'Due ' + dateText(task.due_at) : 'No due date'} · {task.priority} priority</small></div>
+            <Clock3 size={15} />
+          </article>)}</div>}
+        {openTasks.length > 0 && <button type="button" className="panel-footer-link" onClick={() => onNavigate('tasks')}>Open task list <ChevronRight size={14} /></button>}
+      </section>
+    </div>
+
+    <div className="cockpit-grid lower">
+      <section className="panel ns-panel activity-panel">
+        <div className="panel-head">
+          <div><div className="ns-eyebrow">WORKSPACE LOG</div><h3>Recent activity</h3></div>
+          <button type="button" className="ns-text-action" onClick={() => onNavigate('activities')}>View all <ChevronRight size={14} /></button>
+        </div>
+        {recent.length === 0 ? <div className="panel-empty-inline">New companies, contacts, deals and tasks will appear here as your workspace becomes active.</div> :
+          <div className="recent-list">{recent.map(item => <article className="recent-item" key={item.id}>
+            <span className="recent-icon"><Activity size={15} /></span>
+            <div><strong>{item.summary}</strong><small>{item.activity_type.replaceAll('_', ' ')} · {dateText(item.created_at)}</small></div>
+          </article>)}</div>}
+      </section>
+
+      <section className="panel ns-panel quick-panel">
+        <div className="panel-head"><div><div className="ns-eyebrow">QUICK CREATE</div><h3>Move work forward</h3></div></div>
+        <div className="quick-actions">
+          <button type="button" onClick={() => onCreate('company')}><span><Building2 size={16} /></span><b>Company</b><small>Add an account</small></button>
+          <button type="button" onClick={() => onCreate('contact')}><span><ContactRound size={16} /></span><b>Contact</b><small>Add a person</small></button>
+          <button type="button" onClick={() => onCreate('deal')}><span><Handshake size={16} /></span><b>Deal</b><small>Track revenue</small></button>
+          <button type="button" onClick={() => onCreate('task')}><span><CheckSquare size={16} /></span><b>Task</b><small>Set a next step</small></button>
+        </div>
+      </section>
+    </div>
   </div>
+}
+
+type CRMTableRow = {
+  id: string
+  primary: string
+  secondary?: string
+  company?: string
+  email?: string
+  stage?: string
+  value?: string
+  status?: string
+  priority?: string
+  due?: string
+  industry?: string
+  website?: string
+  location?: string
 }
 
 function DataTable({ section, contacts, companies, deals, tasks, companyById }: {
   section: Section; contacts: Contact[]; companies: Company[]; deals: Deal[]; tasks: Task[]; companyById: Map<string, string>
 }) {
-  if (section === 'contacts') return <div className="table-wrap"><table><thead><tr><th>NAME</th><th>ROLE</th><th>COMPANY</th><th>EMAIL</th><th>STAGE</th></tr></thead><tbody>{contacts.map(c => <tr key={c.id}><td><strong>{c.first_name} {c.last_name}</strong></td><td>{c.title || '—'}</td><td>{c.company_id ? companyById.get(c.company_id) || '—' : '—'}</td><td>{c.email || '—'}</td><td><span className="status-pill">{c.lifecycle_stage}</span></td></tr>)}</tbody></table>{contacts.length === 0 && <EmptyTable label="No contacts yet" detail="Add your first contact to start building relationships." />}</div>
-  if (section === 'companies') return <div className="table-wrap"><table><thead><tr><th>COMPANY</th><th>INDUSTRY</th><th>WEBSITE</th><th>LOCATION</th></tr></thead><tbody>{companies.map(c => <tr key={c.id}><td><strong>{c.name}</strong></td><td>{c.industry || '—'}</td><td>{c.website || '—'}</td><td>{c.location || '—'}</td></tr>)}</tbody></table>{companies.length === 0 && <EmptyTable label="No companies yet" detail="Add a company to organize your customer relationships." />}</div>
-  if (section === 'deals') return <div className="table-wrap"><table><thead><tr><th>DEAL</th><th>COMPANY</th><th>STAGE</th><th>VALUE</th></tr></thead><tbody>{deals.map(d => <tr key={d.id}><td><strong>{d.title}</strong></td><td>{d.company_id ? companyById.get(d.company_id) || '—' : '—'}</td><td><span className="status-pill">{d.stage}</span></td><td>{formatMoney(Number(d.amount), d.currency)}</td></tr>)}</tbody></table>{deals.length === 0 && <EmptyTable label="No deals yet" detail="Create a deal to start tracking your pipeline." />}</div>
-  return <div className="table-wrap"><table><thead><tr><th>TASK</th><th>STATUS</th><th>PRIORITY</th><th>DUE DATE</th></tr></thead><tbody>{tasks.map(t => <tr key={t.id}><td><strong>{t.title}</strong></td><td><span className="status-pill">{t.status}</span></td><td>{t.priority}</td><td>{t.due_at ? new Date(t.due_at).toLocaleDateString() : '—'}</td></tr>)}</tbody></table>{tasks.length === 0 && <EmptyTable label="No tasks yet" detail="Create a task to plan your next step." />}</div>
+  const [sorting, setSorting] = useState<SortingState>([])
+  const rows = useMemo<CRMTableRow[]>(() => {
+    if (section === 'contacts') return contacts.map(c => ({
+      id: c.id,
+      primary: (c.first_name + ' ' + c.last_name).trim(),
+      secondary: c.title || 'Contact',
+      company: c.company_id ? companyById.get(c.company_id) || '—' : '—',
+      email: c.email || '—',
+      stage: c.lifecycle_stage,
+    }))
+    if (section === 'companies') return companies.map(c => ({
+      id: c.id,
+      primary: c.name,
+      secondary: c.industry || 'Company',
+      industry: c.industry || '—',
+      website: c.website || '—',
+      location: c.location || '—',
+    }))
+    if (section === 'deals') return deals.map(d => ({
+      id: d.id,
+      primary: d.title,
+      secondary: d.company_id ? companyById.get(d.company_id) || 'Opportunity' : 'Opportunity',
+      company: d.company_id ? companyById.get(d.company_id) || '—' : '—',
+      stage: d.stage,
+      value: formatMoney(Number(d.amount), d.currency),
+    }))
+    return tasks.map(t => ({
+      id: t.id,
+      primary: t.title,
+      secondary: t.due_at ? 'Due ' + new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' }).format(new Date(t.due_at)) : 'No due date',
+      status: t.status,
+      priority: t.priority,
+      due: t.due_at ? new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date(t.due_at)) : '—',
+    }))
+  }, [section, contacts, companies, deals, tasks, companyById])
+
+  const columns = useMemo<ColumnDef<CRMTableRow, unknown>[]>(() => {
+    const primary: ColumnDef<CRMTableRow, unknown> = {
+      accessorKey: 'primary',
+      header: section === 'companies' ? 'Company' : section === 'contacts' ? 'Contact' : section === 'deals' ? 'Deal' : 'Task',
+      cell: info => <div className="entity-cell"><span className="entity-mark">{String(info.getValue() || '•').slice(0, 1).toUpperCase()}</span><span><strong>{String(info.getValue() || '—')}</strong><small>{info.row.original.secondary || ''}</small></span></div>,
+    }
+    if (section === 'contacts') return [primary,
+      { accessorKey: 'company', header: 'Company' },
+      { accessorKey: 'email', header: 'Work email' },
+      { accessorKey: 'stage', header: 'Lifecycle', cell: info => <span className="status-pill">{String(info.getValue() || '—')}</span> },
+    ]
+    if (section === 'companies') return [primary,
+      { accessorKey: 'industry', header: 'Industry' },
+      { accessorKey: 'website', header: 'Website' },
+      { accessorKey: 'location', header: 'Location' },
+    ]
+    if (section === 'deals') return [primary,
+      { accessorKey: 'company', header: 'Company' },
+      { accessorKey: 'stage', header: 'Stage', cell: info => <span className={'status-pill stage-' + String(info.getValue() || '').toLowerCase()}>{String(info.getValue() || '—')}</span> },
+      { accessorKey: 'value', header: 'Value', cell: info => <strong className="ns-mono">{String(info.getValue() || '—')}</strong> },
+    ]
+    return [primary,
+      { accessorKey: 'status', header: 'Status', cell: info => <span className="status-pill">{String(info.getValue() || '—')}</span> },
+      { accessorKey: 'priority', header: 'Priority', cell: info => <span className={'priority-label ' + String(info.getValue() || '').toLowerCase()}>{String(info.getValue() || '—')}</span> },
+      { accessorKey: 'due', header: 'Due date' },
+    ]
+  }, [section])
+
+  const table = useReactTable({
+    data: rows,
+    columns,
+    state: { sorting },
+    onSortingChange: setSorting,
+    getCoreRowModel: getCoreRowModel(),
+    getSortedRowModel: getSortedRowModel(),
+  })
+
+  if (rows.length === 0) {
+    const copy = {
+      contacts: ['No contacts yet', 'Add a contact to start building useful relationships.'],
+      companies: ['No companies yet', 'Add your first account to organise customer records.'],
+      deals: ['No deals yet', 'Create a deal to track the value and stage of an opportunity.'],
+      tasks: ['No tasks yet', 'Create a next step so important follow-ups stay visible.'],
+    }[section as 'contacts' | 'companies' | 'deals' | 'tasks']
+    return <div className="panel ns-empty-records"><span className="ns-empty-icon"><ContactRound size={21} /></span><strong>{copy[0]}</strong><p>{copy[1]}</p></div>
+  }
+
+  return <div className="table-wrap ns-table-wrap">
+    <table className="ns-table">
+      <thead><tr>{table.getHeaderGroups().map(group => group.headers.map(header => <th key={header.id}>
+        {header.isPlaceholder ? null : <button type="button" className="table-sort" onClick={header.column.getToggleSortingHandler()}>
+          {flexRender(header.column.columnDef.header, header.getContext())}
+          <span aria-hidden="true">{header.column.getIsSorted() === 'asc' ? '↑' : header.column.getIsSorted() === 'desc' ? '↓' : '↕'}</span>
+        </button>}
+      </th>))}</tr></thead>
+      <tbody>{table.getRowModel().rows.map(row => <tr key={row.id} data-row-id={row.original.id}>
+        {row.getVisibleCells().map(cell => <td key={cell.id}>{flexRender(cell.column.columnDef.cell, cell.getContext())}</td>)}
+      </tr>)}</tbody>
+    </table>
+    <div className="table-footer"><span>{rows.length} {rows.length === 1 ? 'record' : 'records'}</span><span>Click a column heading to sort</span></div>
+  </div>
 }
 
 function ActivityFeed({ activities, memberById, companyById, contactById, loading, workspaceName }: {
