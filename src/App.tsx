@@ -749,6 +749,59 @@ export default function App() {
   </div>
 }
 
+function CsvImportModal({ kind, preview, busy, error, onClose, onAnalyze, onImport }: {
+  kind: FormKind
+  preview: CsvImportPreview | null
+  busy: boolean
+  error: string
+  onClose: () => void
+  onAnalyze: (file: File) => void
+  onImport: () => void
+}) {
+  const [file, setFile] = useState<File | null>(null)
+  const ready = preview?.rows.filter(row => row.status === 'ready').length || 0
+  const duplicates = preview?.rows.filter(row => row.status === 'duplicate').length || 0
+  const invalid = preview?.rows.filter(row => row.status === 'invalid').length || 0
+  const label = { company: 'companies', contact: 'contacts', deal: 'deals', task: 'tasks' }[kind]
+  const rowLabel = (row: CsvImportRow) => {
+    const payload = row.payload || {}
+    if (kind === 'company') return String(payload.name || 'Company row')
+    if (kind === 'contact') return `${payload.first_name || ''} ${payload.last_name || ''}`.trim() || 'Contact row'
+    return String(payload.title || 'Record row')
+  }
+
+  return <div className="modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget && !busy) onClose() }}>
+    <section className="modal-card csv-import-modal" role="dialog" aria-modal="true" aria-labelledby="csv-import-title">
+      <div className="modal-head"><div><div className="eyebrow">WORKSPACE DATA IMPORT</div><h2 id="csv-import-title">Import {label}</h2></div><button className="icon-button" onClick={onClose} disabled={busy} aria-label="Close import"><X size={18} /></button></div>
+      <p className="muted csv-import-intro">Choose a CSV file, review every row, then confirm. Existing records and duplicate rows are skipped; this import never overwrites existing data.</p>
+      <div className="csv-file-picker">
+        <FileSpreadsheet size={23} />
+        <div><strong>{file?.name || 'Choose a CSV file'}</strong><small>{file ? `${(file.size / 1024).toFixed(1)} KB · ready to analyze` : 'CSV format · maximum 10 MB and 20,000 rows'}</small></div>
+        <label className="button secondary csv-browse">Browse<input type="file" accept=".csv,text/csv" disabled={busy} onChange={event => { setFile(event.currentTarget.files?.[0] || null) }} /></label>
+      </div>
+      <div className="csv-import-note"><strong>Supported columns</strong><span>Use the CSV exported by RINGO Connect for the cleanest result. Common headings such as Company name, Work email, Deal name, Task title, Website, and Phone are also recognized. Relationship and owner IDs must already belong to this workspace.</span></div>
+      {error && <div className="alert error">{error}</div>}
+      {preview && <>
+        <div className="csv-preview-heading"><div><strong>Import preview</strong><small>{preview.fileName} · {preview.rows.length.toLocaleString()} data rows</small></div><span>Duplicates will be skipped</span></div>
+        <div className="csv-count-grid">
+          <div className="csv-count ready"><strong>{ready.toLocaleString()}</strong><span>Ready</span></div>
+          <div className="csv-count duplicate"><strong>{duplicates.toLocaleString()}</strong><span>Duplicates</span></div>
+          <div className="csv-count invalid"><strong>{invalid.toLocaleString()}</strong><span>Needs attention</span></div>
+        </div>
+        <div className="csv-preview-table-wrap"><table className="csv-preview-table"><thead><tr><th>CSV ROW</th><th>RECORD</th><th>RESULT</th><th>DETAIL</th></tr></thead><tbody>
+          {preview.rows.slice(0, 12).map(row => <tr key={row.line}><td>{row.line}</td><td>{rowLabel(row)}</td><td><span className={`csv-status ${row.status}`}>{row.status === 'ready' ? 'Ready' : row.status === 'duplicate' ? 'Duplicate' : 'Invalid'}</span></td><td>{row.message}</td></tr>)}
+        </tbody></table></div>
+        {preview.rows.length > 12 && <p className="csv-preview-more">Showing first 12 rows. All {preview.rows.length.toLocaleString()} rows are included in the totals above.</p>}
+      </>}
+      <div className="modal-actions csv-import-actions">
+        <button type="button" className="button secondary" onClick={onClose} disabled={busy}>Cancel</button>
+        {!preview && <button type="button" className="button secondary" onClick={() => file && onAnalyze(file)} disabled={!file || busy}>{busy ? <LoaderCircle className="spin" size={16} /> : <FileSpreadsheet size={16} />}{busy ? 'Analyzing...' : 'Preview CSV'}</button>}
+        {preview && <button type="button" className="button primary" onClick={onImport} disabled={busy || ready === 0}>{busy ? <LoaderCircle className="spin" size={16} /> : <Upload size={16} />}{busy ? 'Importing...' : `Import ${ready.toLocaleString()} ${label}`}</button>}
+      </div>
+    </section>
+  </div>
+}
+
 function Overview({ companies, contacts, deals, tasks, totalPipeline, companyById, loading }: {
   companies: Company[]; contacts: Contact[]; deals: Deal[]; tasks: Task[]; totalPipeline: number; companyById: Map<string, string>; loading: boolean
 }) {
