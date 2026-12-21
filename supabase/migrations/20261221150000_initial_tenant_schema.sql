@@ -136,9 +136,103 @@ begin
   if new.workspace_id is distinct from old.workspace_id then
     raise exception 'A record cannot be moved between workspaces';
   end if;
+  if new.created_by is distinct from old.created_by then
+    raise exception 'Record creator cannot be changed';
+  end if;
   return new;
 end;
-$$;
+$;
+
+create or replace function public.validate_workspace_record_links()
+returns trigger
+language plpgsql
+set search_path = public
+as $
+begin
+  if tg_op = 'UPDATE' and new.created_by is distinct from old.created_by then
+    raise exception 'Record creator cannot be changed';
+  end if;
+
+  if tg_table_name = 'contacts' then
+    if new.company_id is not null and not exists (
+      select 1 from public.companies c
+      where c.id = new.company_id and c.workspace_id = new.workspace_id
+    ) then
+      raise exception 'The selected company must belong to this workspace';
+    end if;
+    if new.owner_id is not null and not exists (
+      select 1 from public.workspace_members wm
+      where wm.workspace_id = new.workspace_id and wm.user_id = new.owner_id
+    ) then
+      raise exception 'The contact owner must be a member of this workspace';
+    end if;
+  elsif tg_table_name = 'deals' then
+    if new.company_id is not null and not exists (
+      select 1 from public.companies c
+      where c.id = new.company_id and c.workspace_id = new.workspace_id
+    ) then
+      raise exception 'The selected company must belong to this workspace';
+    end if;
+    if new.contact_id is not null and not exists (
+      select 1 from public.contacts c
+      where c.id = new.contact_id and c.workspace_id = new.workspace_id
+    ) then
+      raise exception 'The selected contact must belong to this workspace';
+    end if;
+    if new.owner_id is not null and not exists (
+      select 1 from public.workspace_members wm
+      where wm.workspace_id = new.workspace_id and wm.user_id = new.owner_id
+    ) then
+      raise exception 'The deal owner must be a member of this workspace';
+    end if;
+  elsif tg_table_name = 'tasks' then
+    if new.related_contact_id is not null and not exists (
+      select 1 from public.contacts c
+      where c.id = new.related_contact_id and c.workspace_id = new.workspace_id
+    ) then
+      raise exception 'The related contact must belong to this workspace';
+    end if;
+    if new.related_company_id is not null and not exists (
+      select 1 from public.companies c
+      where c.id = new.related_company_id and c.workspace_id = new.workspace_id
+    ) then
+      raise exception 'The related company must belong to this workspace';
+    end if;
+    if new.related_deal_id is not null and not exists (
+      select 1 from public.deals d
+      where d.id = new.related_deal_id and d.workspace_id = new.workspace_id
+    ) then
+      raise exception 'The related deal must belong to this workspace';
+    end if;
+    if new.assigned_to is not null and not exists (
+      select 1 from public.workspace_members wm
+      where wm.workspace_id = new.workspace_id and wm.user_id = new.assigned_to
+    ) then
+      raise exception 'The assignee must be a member of this workspace';
+    end if;
+  elsif tg_table_name = 'activities' then
+    if new.contact_id is not null and not exists (
+      select 1 from public.contacts c
+      where c.id = new.contact_id and c.workspace_id = new.workspace_id
+    ) then
+      raise exception 'The activity contact must belong to this workspace';
+    end if;
+    if new.company_id is not null and not exists (
+      select 1 from public.companies c
+      where c.id = new.company_id and c.workspace_id = new.workspace_id
+    ) then
+      raise exception 'The activity company must belong to this workspace';
+    end if;
+    if new.deal_id is not null and not exists (
+      select 1 from public.deals d
+      where d.id = new.deal_id and d.workspace_id = new.workspace_id
+    ) then
+      raise exception 'The activity deal must belong to this workspace';
+    end if;
+  end if;
+  return new;
+end;
+$;
 
 create or replace function public.current_user_is_workspace_member(p_workspace_id uuid)
 returns boolean
@@ -248,9 +342,12 @@ begin
   if tg_op = 'UPDATE' and old.role = 'owner' and new.role <> 'owner' then
     raise exception 'The workspace owner role cannot be changed directly';
   end if;
-  return coalesce(new, old);
+  if tg_op = 'DELETE' then
+    return old;
+  end if;
+  return new;
 end;
-$$;
+$;
 
 drop trigger if exists protect_connect_workspace_owner on public.workspace_members;
 create trigger protect_connect_workspace_owner
@@ -268,7 +365,27 @@ begin
     execute format('create trigger %I before update on public.%I for each row execute procedure public.prevent_workspace_reassignment()', 'prevent_workspace_reassignment_' || t, t);
   end loop;
 end;
-$$;
+$;
+
+drop trigger if exists validate_connect_contacts_scope on public.contacts;
+create trigger validate_connect_contacts_scope before insert or update on public.contacts
+for each row execute procedure public.validate_workspace_record_links();
+
+drop trigger if exists validate_connect_deals_scope on public.deals;
+create trigger validate_connect_deals_scope before insert or update on public.deals
+for each row execute procedure public.validate_workspace_record_links();
+
+drop trigger if exists validate_connect_tasks_scope on public.tasks;
+create trigger validate_connect_tasks_scope before insert or update on public.tasks
+for each row execute procedure public.validate_workspace_record_links();
+
+drop trigger if exists validate_connect_activities_scope on public.activities;
+create trigger validate_connect_activities_scope before insert or update on public.activities
+for each row execute procedure public.validate_workspace_record_links();
+
+revoke all on function public.validate_workspace_record_links() from public, anon;
+revoke all on function public.prevent_workspace_member_owner_changes() from public, anon;
+revoke all on function public.handle_new_connect_user() from public, anon;
 
 drop trigger if exists set_updated_at_workspaces on public.workspaces;
 create trigger set_updated_at_workspaces before update on public.workspaces
