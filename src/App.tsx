@@ -36,7 +36,7 @@ function csvCell(value: unknown): string {
   let text = value === null || value === undefined
     ? ''
     : typeof value === 'object'
-      ? JSON.stringify(value)
+      ? (JSON.stringify(value) ?? String(value))
       : String(value)
   if (typeof value === 'string' && /^[\s]*[=+\-@]/.test(text)) text = `'${text}`
   return `"${text.replace(/"/g, '""')}"`
