@@ -2,9 +2,9 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import {
-  ArrowDownRight, ArrowUpRight, Bell, Building2, Check, CheckSquare,
+  Activity, ArrowDownRight, ArrowUpRight, Bell, Building2, Check, CheckSquare,
   ChevronDown, CircleHelp, Clock3, ContactRound, Handshake, LayoutDashboard,
-  LoaderCircle, LogOut, Menu, Plus, Search, Settings2, Sparkles, Users, Radar,
+  LoaderCircle, LogOut, Menu, Plus, Search, Settings2, Sparkles, Users, UsersRound, Radar,
   X,
 } from 'lucide-react'
 import { supabase } from './lib/supabase'
@@ -14,7 +14,9 @@ type Company = { id: string; name: string; website: string | null; industry: str
 type Contact = { id: string; first_name: string; last_name: string; email: string | null; title: string | null; company_id: string | null; lifecycle_stage: string }
 type Deal = { id: string; title: string; stage: string; amount: number; currency: string; company_id: string | null }
 type Task = { id: string; title: string; status: string; priority: string; due_at: string | null }
-type Section = 'overview' | 'prospecting' | 'contacts' | 'companies' | 'deals' | 'tasks'
+type WorkspaceMember = { user_id: string; full_name: string; email: string; role: string; joined_at: string }
+type ActivityItem = { id: string; activity_type: string; summary: string; created_at: string; actor_id: string | null; contact_id: string | null; company_id: string | null; deal_id: string | null }
+type Section = 'overview' | 'prospecting' | 'contacts' | 'companies' | 'deals' | 'tasks' | 'activities' | 'team' | 'settings'
 type FormKind = 'contact' | 'company' | 'deal' | 'task'
 
 const navItems: { id: Section; label: string; icon: typeof LayoutDashboard }[] = [
@@ -24,6 +26,9 @@ const navItems: { id: Section; label: string; icon: typeof LayoutDashboard }[] =
   { id: 'companies', label: 'Companies', icon: Building2 },
   { id: 'deals', label: 'Deals', icon: Handshake },
   { id: 'tasks', label: 'Tasks', icon: CheckSquare },
+  { id: 'activities', label: 'Activities', icon: Activity },
+  { id: 'team', label: 'Team', icon: UsersRound },
+  { id: 'settings', label: 'Settings', icon: Settings2 },
 ]
 
 function formatMoney(amount: number, currency = 'USD') {
@@ -134,6 +139,8 @@ export default function App() {
   const [contacts, setContacts] = useState<Contact[]>([])
   const [deals, setDeals] = useState<Deal[]>([])
   const [tasks, setTasks] = useState<Task[]>([])
+  const [activities, setActivities] = useState<ActivityItem[]>([])
+  const [members, setMembers] = useState<WorkspaceMember[]>([])
   const [loading, setLoading] = useState(false)
   const [showForm, setShowForm] = useState<FormKind | null>(null)
   const [query, setQuery] = useState('')
@@ -162,18 +169,43 @@ export default function App() {
   const loadData = useCallback(async () => {
     if (!workspace) return
     setLoading(true)
-    const [companyResult, contactResult, dealResult, taskResult] = await Promise.all([
+    const [companyResult, contactResult, dealResult, taskResult, activityResult, memberResult] = await Promise.all([
       supabase.from('companies').select('*').eq('workspace_id', workspace.id).order('created_at', { ascending: false }).limit(200),
       supabase.from('contacts').select('*').eq('workspace_id', workspace.id).order('created_at', { ascending: false }).limit(200),
       supabase.from('deals').select('*').eq('workspace_id', workspace.id).order('created_at', { ascending: false }).limit(200),
       supabase.from('tasks').select('*').eq('workspace_id', workspace.id).order('created_at', { ascending: false }).limit(200),
+      supabase.from('activities').select('*').eq('workspace_id', workspace.id).order('created_at', { ascending: false }).limit(200),
+      supabase.from('workspace_members').select('workspace_id,user_id,role,joined_at').eq('workspace_id', workspace.id).order('joined_at', { ascending: true }),
     ])
-    const firstError = companyResult.error || contactResult.error || dealResult.error || taskResult.error
+    const firstError = companyResult.error || contactResult.error || dealResult.error || taskResult.error || activityResult.error || memberResult.error
     if (firstError) setNotice(firstError.message)
     setCompanies((companyResult.data || []) as Company[])
     setContacts((contactResult.data || []) as Contact[])
     setDeals((dealResult.data || []) as Deal[])
     setTasks((taskResult.data || []) as Task[])
+    setActivities((activityResult.data || []) as ActivityItem[])
+
+    const membershipRows = memberResult.data || []
+    const memberIds = membershipRows.map((member: any) => member.user_id)
+    let profileById = new Map<string, { full_name: string; email: string }>()
+    if (memberIds.length > 0) {
+      const { data: profileRows, error: profileError } = await supabase
+        .from('profiles')
+        .select('id,full_name,email')
+        .in('id', memberIds)
+      if (profileError) setNotice(profileError.message)
+      profileById = new Map((profileRows || []).map((profile: any) => [
+        profile.id,
+        { full_name: profile.full_name, email: profile.email },
+      ]))
+    }
+    setMembers(membershipRows.map((member: any) => ({
+      user_id: member.user_id,
+      role: member.role,
+      joined_at: member.joined_at,
+      full_name: profileById.get(member.user_id)?.full_name || 'Workspace member',
+      email: profileById.get(member.user_id)?.email || '',
+    })))
     setLoading(false)
   }, [workspace])
 
@@ -181,11 +213,15 @@ export default function App() {
   useEffect(() => { loadData() }, [loadData])
 
   const companyById = useMemo(() => new Map(companies.map(c => [c.id, c.name])), [companies])
+  const contactById = useMemo(() => new Map(contacts.map(c => [c.id, (c.first_name + ' ' + c.last_name).trim()])), [contacts])
+  const memberById = useMemo(() => new Map(members.map(member => [member.user_id, member.full_name])), [members])
   const totalPipeline = deals.filter(d => !['won', 'lost'].includes(d.stage)).reduce((sum, d) => sum + Number(d.amount || 0), 0)
   const visibleContacts = contacts.filter(c => (c.first_name + ' ' + c.last_name + ' ' + (c.email || '')).toLowerCase().includes(query.toLowerCase()))
   const visibleCompanies = companies.filter(c => (c.name + ' ' + (c.industry || '')).toLowerCase().includes(query.toLowerCase()))
   const visibleDeals = deals.filter(d => (d.title + ' ' + d.stage).toLowerCase().includes(query.toLowerCase()))
   const visibleTasks = tasks.filter(t => (t.title + ' ' + t.status).toLowerCase().includes(query.toLowerCase()))
+  const visibleActivities = activities.filter(activity => (activity.summary + ' ' + activity.activity_type).toLowerCase().includes(query.toLowerCase()))
+  const visibleMembers = members.filter(member => (member.full_name + ' ' + member.email + ' ' + member.role).toLowerCase().includes(query.toLowerCase()))
 
   async function afterWorkspaceCreated() { await loadWorkspaces() }
 
@@ -235,7 +271,6 @@ export default function App() {
       <nav>{navItems.map(item => <button key={item.id} className={section === item.id ? 'nav-item active' : 'nav-item'} onClick={() => { setSection(item.id); setQuery(''); setMobileNav(false) }}><item.icon size={18} /><span>{item.label}</span>{item.id === 'tasks' && tasks.filter(t => t.status !== 'done').length > 0 && <i>{tasks.filter(t => t.status !== 'done').length}</i>}</button>)}</nav>
       <div className="sidebar-bottom">
         <div className="nav-caption">PREFERENCES</div>
-        <button className="nav-item" onClick={() => setNotice('Workspace settings are coming in the next build.')}><Settings2 size={18} /><span>Settings</span></button>
         <button className="nav-item" onClick={() => setNotice('Help center is coming soon.')}><CircleHelp size={18} /><span>Help & support</span></button>
         <div className="user-card"><div className="user-avatar">{(session.user.user_metadata?.full_name || session.user.email || 'U').slice(0, 1).toUpperCase()}</div><div className="user-meta"><strong>{session.user.user_metadata?.full_name || 'Your account'}</strong><small>{session.user.email}</small></div><button aria-label="Sign out" onClick={() => supabase.auth.signOut()}><LogOut size={16} /></button></div>
       </div>
@@ -251,7 +286,10 @@ export default function App() {
       <div className="content">
         {section === 'overview' && <Overview companies={companies} contacts={contacts} deals={deals} tasks={tasks} totalPipeline={totalPipeline} companyById={companyById} loading={loading} />}
         {section === 'prospecting' && <Prospecting workspace={workspace} onNotice={setNotice} />}
-        {section !== 'overview' && section !== 'prospecting' && <section className="data-section">
+        {section === 'activities' && <ActivityFeed activities={visibleActivities} memberById={memberById} companyById={companyById} contactById={contactById} loading={loading} workspaceName={workspace.name} />}
+        {section === 'team' && <TeamPanel members={visibleMembers} loading={loading} workspaceName={workspace.name} />}
+        {section === 'settings' && <WorkspaceSettings workspace={workspace} userEmail={session.user.email || ''} memberCount={members.length} />}
+        {(['contacts', 'companies', 'deals', 'tasks'] as Section[]).includes(section) && <section className="data-section">
           <div className="section-heading"><div><div className="eyebrow">YOUR WORKSPACE</div><h2>{currentTitle}</h2><p className="muted">Manage {currentTitle.toLowerCase()} for {workspace.name}.</p></div>{addKind && <button className="button primary" onClick={() => setShowForm(addKind)}><Plus size={17} /> Add {addKind}</button>}</div>
           {loading ? <div className="empty-state"><LoaderCircle className="spin" /> Loading records...</div> : <DataTable section={section} contacts={visibleContacts} companies={visibleCompanies} deals={visibleDeals} tasks={visibleTasks} companyById={companyById} />}
         </section>}
@@ -287,6 +325,64 @@ function DataTable({ section, contacts, companies, deals, tasks, companyById }: 
   if (section === 'companies') return <div className="table-wrap"><table><thead><tr><th>COMPANY</th><th>INDUSTRY</th><th>WEBSITE</th><th>LOCATION</th></tr></thead><tbody>{companies.map(c => <tr key={c.id}><td><strong>{c.name}</strong></td><td>{c.industry || '—'}</td><td>{c.website || '—'}</td><td>{c.location || '—'}</td></tr>)}</tbody></table>{companies.length === 0 && <EmptyTable label="No companies yet" detail="Add a company to organize your customer relationships." />}</div>
   if (section === 'deals') return <div className="table-wrap"><table><thead><tr><th>DEAL</th><th>COMPANY</th><th>STAGE</th><th>VALUE</th></tr></thead><tbody>{deals.map(d => <tr key={d.id}><td><strong>{d.title}</strong></td><td>{d.company_id ? companyById.get(d.company_id) || '—' : '—'}</td><td><span className="status-pill">{d.stage}</span></td><td>{formatMoney(Number(d.amount), d.currency)}</td></tr>)}</tbody></table>{deals.length === 0 && <EmptyTable label="No deals yet" detail="Create a deal to start tracking your pipeline." />}</div>
   return <div className="table-wrap"><table><thead><tr><th>TASK</th><th>STATUS</th><th>PRIORITY</th><th>DUE DATE</th></tr></thead><tbody>{tasks.map(t => <tr key={t.id}><td><strong>{t.title}</strong></td><td><span className="status-pill">{t.status}</span></td><td>{t.priority}</td><td>{t.due_at ? new Date(t.due_at).toLocaleDateString() : '—'}</td></tr>)}</tbody></table>{tasks.length === 0 && <EmptyTable label="No tasks yet" detail="Create a task to plan your next step." />}</div>
+}
+
+function ActivityFeed({ activities, memberById, companyById, contactById, loading, workspaceName }: {
+  activities: ActivityItem[]
+  memberById: Map<string, string>
+  companyById: Map<string, string>
+  contactById: Map<string, string>
+  loading: boolean
+  workspaceName: string
+}) {
+  return <section className="data-section">
+    <div className="section-heading"><div><div className="eyebrow">WORKSPACE TIMELINE</div><h2>Activities</h2><p className="muted">A shared history of CRM activity across {workspaceName}.</p></div><span className="panel-count">{activities.length} entries</span></div>
+    {loading ? <div className="empty-state"><LoaderCircle className="spin" /> Loading activity...</div> :
+      activities.length === 0
+        ? <div className="panel prospecting-empty"><div className="empty-icon"><Activity size={22} /></div><strong>No activities recorded yet</strong><p>New company, contact, deal, and task events will appear here as activity logging is enabled.</p></div>
+        : <div className="panel activity-feed">{activities.map(item => {
+            const related = item.contact_id ? contactById.get(item.contact_id) : item.company_id ? companyById.get(item.company_id) : null
+            return <article className="task-row activity-row" key={item.id}>
+              <div className="activity-type-icon"><Activity size={16} /></div>
+              <div className="task-info"><strong>{item.summary}</strong><small>{item.activity_type.replaceAll('_', ' ')}{related ? ' · ' + related : ''} · {item.actor_id ? memberById.get(item.actor_id) || 'Team member' : 'System'}</small></div>
+              <time className="task-clock" dateTime={item.created_at}>{new Date(item.created_at).toLocaleString()}</time>
+            </article>
+          })}</div>}
+  </section>
+}
+
+function TeamPanel({ members, loading, workspaceName }: {
+  members: WorkspaceMember[]
+  loading: boolean
+  workspaceName: string
+}) {
+  return <section className="data-section">
+    <div className="section-heading"><div><div className="eyebrow">PEOPLE & PERMISSIONS</div><h2>Team</h2><p className="muted">Workspace members and their access in {workspaceName}.</p></div><span className="panel-count">{members.length} members</span></div>
+    {loading ? <div className="empty-state"><LoaderCircle className="spin" /> Loading team...</div> :
+      <div className="table-wrap"><table><thead><tr><th>MEMBER</th><th>EMAIL</th><th>ROLE</th><th>JOINED</th></tr></thead><tbody>
+        {members.map(member => <tr key={member.user_id}>
+          <td><strong>{member.full_name}</strong></td>
+          <td>{member.email || '—'}</td>
+          <td><span className="status-pill">{member.role}</span></td>
+          <td>{new Date(member.joined_at).toLocaleDateString()}</td>
+        </tr>)}
+      </tbody></table>{members.length === 0 && <EmptyTable label="No workspace members" detail="Create or join a workspace to see its team." />}</div>
+    }
+  </section>
+}
+
+function WorkspaceSettings({ workspace, userEmail, memberCount }: {
+  workspace: Workspace
+  userEmail: string
+  memberCount: number
+}) {
+  return <section className="data-section">
+    <div className="section-heading"><div><div className="eyebrow">WORKSPACE PREFERENCES</div><h2>Settings</h2><p className="muted">Your workspace and account information.</p></div></div>
+    <div className="settings-grid">
+      <section className="panel settings-card"><div className="eyebrow">WORKSPACE PROFILE</div><h3>{workspace.name}</h3><div className="settings-row"><span>Workspace slug</span><strong>{workspace.slug}</strong></div><div className="settings-row"><span>Your role</span><span className="status-pill">{workspace.role}</span></div><div className="settings-row"><span>Team members</span><strong>{memberCount}</strong></div></section>
+      <section className="panel settings-card"><div className="eyebrow">YOUR ACCOUNT</div><h3>Signed-in account</h3><div className="settings-row"><span>Email</span><strong>{userEmail || '—'}</strong></div><div className="settings-row"><span>Workspace data</span><strong>Isolated by workspace</strong></div><p className="muted settings-note">Changes to membership, billing, and workspace identity will be managed here in a later release.</p></section>
+    </div>
+  </section>
 }
 
 function EmptyTable({ label, detail }: { label: string; detail: string }) {
