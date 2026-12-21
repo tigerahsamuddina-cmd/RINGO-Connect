@@ -4,16 +4,17 @@ import type { Session } from '@supabase/supabase-js'
 import {
   Activity, ArrowDownRight, ArrowUpRight, Bell, Building2, Check, CheckSquare,
   ChevronDown, CircleHelp, Clock3, ContactRound, Handshake, LayoutDashboard,
-  LoaderCircle, LogOut, Menu, Plus, Search, Settings2, Sparkles, Users, UsersRound, Radar,
+  LoaderCircle, LogOut, Menu, Pencil, Plus, Search, Settings2, Sparkles, Trash2, Users, UsersRound, Radar,
   X,
 } from 'lucide-react'
 import { supabase } from './lib/supabase'
 
 type Workspace = { id: string; name: string; slug: string; role: string }
-type Company = { id: string; name: string; website: string | null; industry: string | null; location: string | null }
-type Contact = { id: string; first_name: string; last_name: string; email: string | null; title: string | null; company_id: string | null; lifecycle_stage: string }
-type Deal = { id: string; title: string; stage: string; amount: number; currency: string; company_id: string | null }
-type Task = { id: string; title: string; status: string; priority: string; due_at: string | null }
+type Company = { id: string; name: string; website: string | null; industry: string | null; location: string | null; description?: string | null }
+type Contact = { id: string; first_name: string; last_name: string; email: string | null; phone?: string | null; title: string | null; company_id: string | null; lifecycle_stage: string; notes?: string | null }
+type Deal = { id: string; title: string; stage: string; amount: number; currency: string; company_id: string | null; contact_id?: string | null; expected_close_date?: string | null; notes?: string | null }
+type Task = { id: string; title: string; status: string; priority: string; due_at: string | null; description?: string | null; assigned_to?: string | null; related_contact_id?: string | null; related_company_id?: string | null; related_deal_id?: string | null }
+type EditableRecord = Company | Contact | Deal | Task
 type WorkspaceMember = { user_id: string; full_name: string; email: string; role: string; joined_at: string }
 type ActivityItem = { id: string; activity_type: string; summary: string; created_at: string; actor_id: string | null; contact_id: string | null; company_id: string | null; deal_id: string | null }
 type Section = 'overview' | 'prospecting' | 'contacts' | 'companies' | 'deals' | 'tasks' | 'activities' | 'team' | 'settings'
@@ -143,6 +144,8 @@ export default function App() {
   const [members, setMembers] = useState<WorkspaceMember[]>([])
   const [loading, setLoading] = useState(false)
   const [showForm, setShowForm] = useState<FormKind | null>(null)
+  const [editingRecord, setEditingRecord] = useState<{ kind: FormKind; id: string; record: Record<string, unknown> } | null>(null)
+  const [recordSaving, setRecordSaving] = useState(false)
   const [query, setQuery] = useState('')
   const [mobileNav, setMobileNav] = useState(false)
   const [notice, setNotice] = useState('')
@@ -225,29 +228,113 @@ export default function App() {
 
   async function afterWorkspaceCreated() { await loadWorkspaces() }
 
-  async function addRecord(event: FormEvent<HTMLFormElement>) {
+  async function saveRecord(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!workspace || !session?.user || !showForm) return
+    setRecordSaving(true)
     const form = new FormData(event.currentTarget)
-    const common = { workspace_id: workspace.id, created_by: session.user.id }
-    let table = ''
-    let payload: Record<string, unknown> = {}
-    if (showForm === 'company') {
-      table = 'companies'
-      payload = { ...common, name: String(form.get('name') || '').trim(), website: String(form.get('website') || '').trim() || null, industry: String(form.get('industry') || '').trim() || null, location: String(form.get('location') || '').trim() || null }
-    } else if (showForm === 'contact') {
-      table = 'contacts'
-      payload = { ...common, first_name: String(form.get('first_name') || '').trim(), last_name: String(form.get('last_name') || '').trim(), email: String(form.get('email') || '').trim() || null, phone: String(form.get('phone') || '').trim() || null, title: String(form.get('title') || '').trim() || null, company_id: String(form.get('company_id') || '') || null }
-    } else if (showForm === 'deal') {
-      table = 'deals'
-      payload = { ...common, title: String(form.get('title') || '').trim(), stage: String(form.get('stage') || 'qualification'), amount: Number(form.get('amount') || 0), company_id: String(form.get('company_id') || '') || null }
-    } else {
-      table = 'tasks'
-      payload = { ...common, title: String(form.get('title') || '').trim(), description: String(form.get('description') || '').trim() || null, priority: String(form.get('priority') || 'medium'), due_at: String(form.get('due_at') || '') || null }
+    const value = (key: string) => String(form.get(key) ?? '').trim()
+    const optional = (key: string) => value(key) || null
+    const tableByKind: Record<FormKind, string> = {
+      company: 'companies',
+      contact: 'contacts',
+      deal: 'deals',
+      task: 'tasks',
     }
-    const { error } = await supabase.from(table as any).insert(payload as any)
-    if (error) setNotice(error.message)
-    else { setShowForm(null); setNotice('Saved successfully.'); await loadData() }
+    const table = tableByKind[showForm]
+    let payload: Record<string, unknown>
+
+    if (showForm === 'company') {
+      payload = {
+        name: value('name'),
+        website: optional('website'),
+        industry: optional('industry'),
+        location: optional('location'),
+        description: optional('description'),
+      }
+    } else if (showForm === 'contact') {
+      payload = {
+        first_name: value('first_name'),
+        last_name: value('last_name'),
+        email: optional('email'),
+        phone: optional('phone'),
+        title: optional('title'),
+        company_id: optional('company_id'),
+        lifecycle_stage: value('lifecycle_stage') || 'lead',
+        notes: optional('notes'),
+      }
+    } else if (showForm === 'deal') {
+      const closeDate = optional('expected_close_date')
+      payload = {
+        title: value('title'),
+        stage: value('stage') || 'qualification',
+        amount: Number(value('amount') || 0),
+        currency: (value('currency') || 'USD').toUpperCase(),
+        company_id: optional('company_id'),
+        contact_id: optional('contact_id'),
+        expected_close_date: closeDate,
+        notes: optional('notes'),
+      }
+    } else {
+      const dueDate = optional('due_at')
+      payload = {
+        title: value('title'),
+        description: optional('description'),
+        status: value('status') || 'open',
+        priority: value('priority') || 'medium',
+        due_at: dueDate ? new Date(dueDate).toISOString() : null,
+      }
+    }
+
+    const query = supabase.from(table as any)
+    const result = editingRecord
+      ? await query.update(payload as any).eq('id', editingRecord.id).eq('workspace_id', workspace.id)
+      : await query.insert({ ...payload, workspace_id: workspace.id, created_by: session.user.id } as any)
+
+    setRecordSaving(false)
+    if (result.error) {
+      setNotice(result.error.message)
+      return
+    }
+    setShowForm(null)
+    setEditingRecord(null)
+    setNotice(editingRecord ? 'Record updated successfully.' : 'Record created successfully.')
+    await loadData()
+  }
+
+  async function deleteRecord(kind: FormKind, record: EditableRecord) {
+    if (!workspace) return
+    const tableByKind: Record<FormKind, string> = {
+      company: 'companies',
+      contact: 'contacts',
+      deal: 'deals',
+      task: 'tasks',
+    }
+    const label = kind === 'contact'
+      ? `${(record as Contact).first_name} ${(record as Contact).last_name}`.trim()
+      : kind === 'company'
+        ? (record as Company).name
+        : record.title
+    if (!window.confirm(`Delete "${label}" from this workspace? This action cannot be undone.`)) return
+    const { error } = await supabase.from(tableByKind[kind] as any)
+      .delete()
+      .eq('id', record.id)
+      .eq('workspace_id', workspace.id)
+    if (error) {
+      setNotice(error.message)
+      return
+    }
+    setNotice(`${kind[0].toUpperCase() + kind.slice(1)} deleted.`)
+    await loadData()
+  }
+
+  function editRecord(kind: FormKind, record: EditableRecord) {
+    setEditingRecord({
+      kind,
+      id: record.id,
+      record: record as unknown as Record<string, unknown>,
+    })
+    setShowForm(kind)
   }
 
   if (authLoading) return <div className="screen-loader"><LoaderCircle className="spin" /></div>
@@ -290,12 +377,31 @@ export default function App() {
         {section === 'team' && <TeamPanel members={visibleMembers} loading={loading} workspaceName={workspace.name} />}
         {section === 'settings' && <WorkspaceSettings workspace={workspace} userEmail={session.user.email || ''} memberCount={members.length} />}
         {(['contacts', 'companies', 'deals', 'tasks'] as Section[]).includes(section) && <section className="data-section">
-          <div className="section-heading"><div><div className="eyebrow">YOUR WORKSPACE</div><h2>{currentTitle}</h2><p className="muted">Manage {currentTitle.toLowerCase()} for {workspace.name}.</p></div>{addKind && <button className="button primary" onClick={() => setShowForm(addKind)}><Plus size={17} /> Add {addKind}</button>}</div>
-          {loading ? <div className="empty-state"><LoaderCircle className="spin" /> Loading records...</div> : <DataTable section={section} contacts={visibleContacts} companies={visibleCompanies} deals={visibleDeals} tasks={visibleTasks} companyById={companyById} />}
+          <div className="section-heading"><div><div className="eyebrow">YOUR WORKSPACE</div><h2>{currentTitle}</h2><p className="muted">Manage {currentTitle.toLowerCase()} for {workspace.name}.</p></div>{addKind && <button className="button primary" onClick={() => { setEditingRecord(null); setShowForm(addKind) }}><Plus size={17} /> Add {addKind}</button>}</div>
+          {loading ? <div className="empty-state"><LoaderCircle className="spin" /> Loading records...</div> : <DataTable
+            section={section}
+            contacts={visibleContacts}
+            companies={visibleCompanies}
+            deals={visibleDeals}
+            tasks={visibleTasks}
+            companyById={companyById}
+            canDelete={['owner', 'admin'].includes(workspace.role)}
+            onEdit={editRecord}
+            onDelete={deleteRecord}
+          />}
         </section>}
       </div>
     </main>
-    {showForm && <RecordModal kind={showForm} companies={companies} onClose={() => setShowForm(null)} onSubmit={addRecord} />}
+    {showForm && <RecordModal
+      key={editingRecord?.id || `new-${showForm}`}
+      kind={showForm}
+      companies={companies}
+      contacts={contacts}
+      record={editingRecord?.kind === showForm ? editingRecord.record : null}
+      saving={recordSaving}
+      onClose={() => { setShowForm(null); setEditingRecord(null) }}
+      onSubmit={saveRecord}
+    />}
   </div>
 }
 
@@ -318,15 +424,27 @@ function Overview({ companies, contacts, deals, tasks, totalPipeline, companyByI
   </div>
 }
 
-function DataTable({ section, contacts, companies, deals, tasks, companyById }: {
-  section: Section; contacts: Contact[]; companies: Company[]; deals: Deal[]; tasks: Task[]; companyById: Map<string, string>
+function DataTable({ section, contacts, companies, deals, tasks, companyById, canDelete, onEdit, onDelete }: {
+  section: Section
+  contacts: Contact[]
+  companies: Company[]
+  deals: Deal[]
+  tasks: Task[]
+  companyById: Map<string, string>
+  canDelete: boolean
+  onEdit: (kind: FormKind, record: EditableRecord) => void
+  onDelete: (kind: FormKind, record: EditableRecord) => void
 }) {
-  if (section === 'contacts') return <div className="table-wrap"><table><thead><tr><th>NAME</th><th>ROLE</th><th>COMPANY</th><th>EMAIL</th><th>STAGE</th></tr></thead><tbody>{contacts.map(c => <tr key={c.id}><td><strong>{c.first_name} {c.last_name}</strong></td><td>{c.title || '—'}</td><td>{c.company_id ? companyById.get(c.company_id) || '—' : '—'}</td><td>{c.email || '—'}</td><td><span className="status-pill">{c.lifecycle_stage}</span></td></tr>)}</tbody></table>{contacts.length === 0 && <EmptyTable label="No contacts yet" detail="Add your first contact to start building relationships." />}</div>
-  if (section === 'companies') return <div className="table-wrap"><table><thead><tr><th>COMPANY</th><th>INDUSTRY</th><th>WEBSITE</th><th>LOCATION</th></tr></thead><tbody>{companies.map(c => <tr key={c.id}><td><strong>{c.name}</strong></td><td>{c.industry || '—'}</td><td>{c.website || '—'}</td><td>{c.location || '—'}</td></tr>)}</tbody></table>{companies.length === 0 && <EmptyTable label="No companies yet" detail="Add a company to organize your customer relationships." />}</div>
-  if (section === 'deals') return <div className="table-wrap"><table><thead><tr><th>DEAL</th><th>COMPANY</th><th>STAGE</th><th>VALUE</th></tr></thead><tbody>{deals.map(d => <tr key={d.id}><td><strong>{d.title}</strong></td><td>{d.company_id ? companyById.get(d.company_id) || '—' : '—'}</td><td><span className="status-pill">{d.stage}</span></td><td>{formatMoney(Number(d.amount), d.currency)}</td></tr>)}</tbody></table>{deals.length === 0 && <EmptyTable label="No deals yet" detail="Create a deal to start tracking your pipeline." />}</div>
-  return <div className="table-wrap"><table><thead><tr><th>TASK</th><th>STATUS</th><th>PRIORITY</th><th>DUE DATE</th></tr></thead><tbody>{tasks.map(t => <tr key={t.id}><td><strong>{t.title}</strong></td><td><span className="status-pill">{t.status}</span></td><td>{t.priority}</td><td>{t.due_at ? new Date(t.due_at).toLocaleDateString() : '—'}</td></tr>)}</tbody></table>{tasks.length === 0 && <EmptyTable label="No tasks yet" detail="Create a task to plan your next step." />}</div>
-}
+  const actions = (kind: FormKind, record: EditableRecord) => <div className="record-actions">
+    <button className="record-action" aria-label={`Edit ${kind}`} title="Edit" onClick={() => onEdit(kind, record)}><Pencil size={14} /></button>
+    {canDelete && <button className="record-action danger" aria-label={`Delete ${kind}`} title="Delete" onClick={() => onDelete(kind, record)}><Trash2 size={14} /></button>}
+  </div>
 
+  if (section === 'contacts') return <div className="table-wrap"><table><thead><tr><th>NAME</th><th>ROLE</th><th>COMPANY</th><th>EMAIL</th><th>STAGE</th><th>ACTIONS</th></tr></thead><tbody>{contacts.map(c => <tr key={c.id}><td><strong>{c.first_name} {c.last_name}</strong></td><td>{c.title || '—'}</td><td>{c.company_id ? companyById.get(c.company_id) || '—' : '—'}</td><td>{c.email || '—'}</td><td><span className="status-pill">{c.lifecycle_stage}</span></td><td>{actions('contact', c)}</td></tr>)}</tbody></table>{contacts.length === 0 && <EmptyTable label="No contacts yet" detail="Add your first contact to start building relationships." />}</div>
+  if (section === 'companies') return <div className="table-wrap"><table><thead><tr><th>COMPANY</th><th>INDUSTRY</th><th>WEBSITE</th><th>LOCATION</th><th>ACTIONS</th></tr></thead><tbody>{companies.map(c => <tr key={c.id}><td><strong>{c.name}</strong></td><td>{c.industry || '—'}</td><td>{c.website || '—'}</td><td>{c.location || '—'}</td><td>{actions('company', c)}</td></tr>)}</tbody></table>{companies.length === 0 && <EmptyTable label="No companies yet" detail="Add a company to organize your customer relationships." />}</div>
+  if (section === 'deals') return <div className="table-wrap"><table><thead><tr><th>DEAL</th><th>COMPANY</th><th>STAGE</th><th>VALUE</th><th>ACTIONS</th></tr></thead><tbody>{deals.map(d => <tr key={d.id}><td><strong>{d.title}</strong></td><td>{d.company_id ? companyById.get(d.company_id) || '—' : '—'}</td><td><span className="status-pill">{d.stage}</span></td><td>{formatMoney(Number(d.amount), d.currency)}</td><td>{actions('deal', d)}</td></tr>)}</tbody></table>{deals.length === 0 && <EmptyTable label="No deals yet" detail="Create a deal to start tracking your pipeline." />}</div>
+  return <div className="table-wrap"><table><thead><tr><th>TASK</th><th>STATUS</th><th>PRIORITY</th><th>DUE DATE</th><th>ACTIONS</th></tr></thead><tbody>{tasks.map(t => <tr key={t.id}><td><strong>{t.title}</strong></td><td><span className="status-pill">{t.status}</span></td><td>{t.priority}</td><td>{t.due_at ? new Date(t.due_at).toLocaleDateString() : '—'}</td><td>{actions('task', t)}</td></tr>)}</tbody></table>{tasks.length === 0 && <EmptyTable label="No tasks yet" detail="Create a task to plan your next step." />}</div>
+}
 function ActivityFeed({ activities, memberById, companyById, contactById, loading, workspaceName }: {
   activities: ActivityItem[]
   memberById: Map<string, string>
@@ -389,15 +507,60 @@ function EmptyTable({ label, detail }: { label: string; detail: string }) {
   return <div className="empty-state"><div className="empty-icon"><ContactRound size={22} /></div><strong>{label}</strong><p>{detail}</p></div>
 }
 
-function RecordModal({ kind, companies, onClose, onSubmit }: { kind: FormKind; companies: Company[]; onClose: () => void; onSubmit: (event: FormEvent<HTMLFormElement>) => void }) {
-  const title = { contact: 'Add contact', company: 'Add company', deal: 'Add deal', task: 'Add task' }[kind]
-  return <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) onClose() }}><section className="modal-card"><div className="modal-head"><div><div className="eyebrow">WORKSPACE RECORD</div><h2>{title}</h2></div><button className="icon-button" onClick={onClose}><X size={18} /></button></div>
+function toDateTimeLocal(value: unknown): string {
+  if (typeof value !== 'string' || !value) return ''
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return ''
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
+}
+
+function RecordModal({ kind, companies, contacts, record, saving, onClose, onSubmit }: {
+  kind: FormKind
+  companies: Company[]
+  contacts: Contact[]
+  record: Record<string, unknown> | null
+  saving: boolean
+  onClose: () => void
+  onSubmit: (event: FormEvent<HTMLFormElement>) => void
+}) {
+  const label = { contact: 'contact', company: 'company', deal: 'deal', task: 'task' }[kind]
+  const title = `${record ? 'Edit' : 'Add'} ${label}`
+  const field = (key: string, fallback = '') => {
+    const value = record?.[key]
+    return value === null || value === undefined ? fallback : String(value)
+  }
+  return <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget && !saving) onClose() }}><section className="modal-card"><div className="modal-head"><div><div className="eyebrow">WORKSPACE RECORD</div><h2>{title}</h2></div><button className="icon-button" onClick={onClose} disabled={saving} aria-label="Close form"><X size={18} /></button></div>
     <form className="form-stack modal-form" onSubmit={onSubmit}>
-      {kind === 'company' && <><label>Company name<input name="name" required autoFocus placeholder="Company name" /></label><label>Website<input name="website" placeholder="https://company.com" /></label><div className="two-fields"><label>Industry<input name="industry" placeholder="Technology" /></label><label>Location<input name="location" placeholder="City, country" /></label></div></>}
-      {kind === 'contact' && <><div className="two-fields"><label>First name<input name="first_name" required autoFocus placeholder="First name" /></label><label>Last name<input name="last_name" required placeholder="Last name" /></label></div><label>Work email<input name="email" type="email" placeholder="name@company.com" /></label><div className="two-fields"><label>Job title<input name="title" placeholder="Head of Sales" /></label><label>Phone<input name="phone" placeholder="+1 555 0100" /></label></div><label>Company<select name="company_id"><option value="">No company linked</option>{companies.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label></>}
-      {kind === 'deal' && <><label>Deal name<input name="title" required autoFocus placeholder="New business opportunity" /></label><div className="two-fields"><label>Value<input name="amount" type="number" min="0" step="0.01" defaultValue="0" /></label><label>Stage<select name="stage"><option value="qualification">Qualification</option><option value="proposal">Proposal</option><option value="negotiation">Negotiation</option><option value="won">Won</option><option value="lost">Lost</option></select></label></div><label>Company<select name="company_id"><option value="">No company linked</option>{companies.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label></>}
-      {kind === 'task' && <><label>Task title<input name="title" required autoFocus placeholder="Follow up with prospect" /></label><label>Description<textarea name="description" rows={3} placeholder="Add helpful context..." /></label><div className="two-fields"><label>Priority<select name="priority"><option value="medium">Medium</option><option value="low">Low</option><option value="high">High</option></select></label><label>Due date<input name="due_at" type="datetime-local" /></label></div></>}
-      <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary"><Plus size={16} /> Save {kind}</button></div>
+      {kind === 'company' && <>
+        <label>Company name<input name="name" required autoFocus maxLength={180} defaultValue={field('name')} placeholder="Company name" /></label>
+        <label>Website<input name="website" type="url" defaultValue={field('website')} placeholder="https://company.com" /></label>
+        <div className="two-fields"><label>Industry<input name="industry" maxLength={100} defaultValue={field('industry')} placeholder="Technology" /></label><label>Location<input name="location" maxLength={240} defaultValue={field('location')} placeholder="City, country" /></label></div>
+        <label>Description<textarea name="description" rows={3} defaultValue={field('description')} placeholder="What does this company do?" /></label>
+      </>}
+      {kind === 'contact' && <>
+        <div className="two-fields"><label>First name<input name="first_name" required autoFocus maxLength={100} defaultValue={field('first_name')} placeholder="First name" /></label><label>Last name<input name="last_name" required maxLength={100} defaultValue={field('last_name')} placeholder="Last name" /></label></div>
+        <label>Work email<input name="email" type="email" maxLength={320} defaultValue={field('email')} placeholder="name@company.com" /></label>
+        <div className="two-fields"><label>Job title<input name="title" maxLength={180} defaultValue={field('title')} placeholder="Head of Sales" /></label><label>Phone<input name="phone" maxLength={80} defaultValue={field('phone')} placeholder="+1 555 0100" /></label></div>
+        <label>Company<select name="company_id" defaultValue={field('company_id')}><option value="">No company linked</option>{companies.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+        <label>Lifecycle stage<select name="lifecycle_stage" defaultValue={field('lifecycle_stage', 'lead')}><option value="lead">Lead</option><option value="prospect">Prospect</option><option value="customer">Customer</option><option value="inactive">Inactive</option></select></label>
+        <label>Notes<textarea name="notes" rows={3} defaultValue={field('notes')} placeholder="Add useful context..." /></label>
+      </>}
+      {kind === 'deal' && <>
+        <label>Deal name<input name="title" required autoFocus maxLength={180} defaultValue={field('title')} placeholder="New business opportunity" /></label>
+        <div className="two-fields"><label>Value<input name="amount" type="number" min="0" step="0.01" defaultValue={field('amount', '0')} /></label><label>Currency<select name="currency" defaultValue={field('currency', 'USD')}><option value="USD">USD</option><option value="EUR">EUR</option><option value="GBP">GBP</option><option value="PKR">PKR</option><option value="AED">AED</option><option value="CAD">CAD</option></select></label></div>
+        <label>Stage<select name="stage" defaultValue={field('stage', 'qualification')}><option value="qualification">Qualification</option><option value="proposal">Proposal</option><option value="negotiation">Negotiation</option><option value="won">Won</option><option value="lost">Lost</option></select></label>
+        <label>Company<select name="company_id" defaultValue={field('company_id')}><option value="">No company linked</option>{companies.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+        <label>Contact<select name="contact_id" defaultValue={field('contact_id')}><option value="">No contact linked</option>{contacts.map(c => <option key={c.id} value={c.id}>{c.first_name} {c.last_name}</option>)}</select></label>
+        <label>Expected close date<input name="expected_close_date" type="date" defaultValue={field('expected_close_date').slice(0, 10)} /></label>
+        <label>Notes<textarea name="notes" rows={3} defaultValue={field('notes')} placeholder="Deal context..." /></label>
+      </>}
+      {kind === 'task' && <>
+        <label>Task title<input name="title" required autoFocus maxLength={180} defaultValue={field('title')} placeholder="Follow up with prospect" /></label>
+        <label>Description<textarea name="description" rows={3} defaultValue={field('description')} placeholder="Add helpful context..." /></label>
+        <div className="two-fields"><label>Status<select name="status" defaultValue={field('status', 'open')}><option value="open">Open</option><option value="in_progress">In progress</option><option value="done">Done</option><option value="cancelled">Cancelled</option></select></label><label>Priority<select name="priority" defaultValue={field('priority', 'medium')}><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label></div>
+        <label>Due date<input name="due_at" type="datetime-local" defaultValue={toDateTimeLocal(field('due_at'))} /></label>
+      </>}
+      <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose} disabled={saving}>Cancel</button><button className="button primary" disabled={saving}>{saving ? <LoaderCircle className="spin" size={16} /> : record ? <Pencil size={16} /> : <Plus size={16} />} {saving ? 'Saving...' : record ? 'Save changes' : `Save ${label}`}</button></div>
     </form>
   </section></div>
 }
