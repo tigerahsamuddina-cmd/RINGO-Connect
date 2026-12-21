@@ -339,7 +339,7 @@ function ActivityFeed({ activities, memberById, companyById, contactById, loadin
     <div className="section-heading"><div><div className="eyebrow">WORKSPACE TIMELINE</div><h2>Activities</h2><p className="muted">A shared history of CRM activity across {workspaceName}.</p></div><span className="panel-count">{activities.length} entries</span></div>
     {loading ? <div className="empty-state"><LoaderCircle className="spin" /> Loading activity...</div> :
       activities.length === 0
-        ? <div className="panel prospecting-empty"><div className="empty-icon"><Activity size={22} /></div><strong>No activities recorded yet</strong><p>New company, contact, deal, and task events will appear here as activity logging is enabled.</p></div>
+        ? <div className="panel prospecting-empty"><div className="empty-icon"><Activity size={22} /></div><strong>No activities recorded yet</strong><p>Company and contact creation, deal creation and stage changes, and task creation and status changes will appear here automatically.</p></div>
         : <div className="panel activity-feed">{activities.map(item => {
             const related = item.contact_id ? contactById.get(item.contact_id) : item.company_id ? companyById.get(item.company_id) : null
             return <article className="task-row activity-row" key={item.id}>
