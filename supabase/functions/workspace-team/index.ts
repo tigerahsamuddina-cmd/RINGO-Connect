@@ -23,16 +23,31 @@ function corsHeaders(): Record<string, string> {
 }
 
 function readKey(primaryName: string, keyMapName: string): string {
-  const direct = Deno.env.get(primaryName);
-  if (direct) return direct;
+  // Prefer the current opaque API keys. Supabase keeps the legacy JWT-based
+  // variables available during migration, but those keys are being phased out.
   const rawMap = Deno.env.get(keyMapName);
-  if (!rawMap) return "";
-  try {
-    const keys = JSON.parse(rawMap) as Record<string, string>;
-    return keys.default ?? "";
-  } catch {
-    return "";
+  if (rawMap) {
+    try {
+      const keys = JSON.parse(rawMap) as Record<string, string>;
+      if (typeof keys.default === "string" && keys.default) return keys.default;
+    } catch {
+      // Fall through to the legacy variable for projects not yet migrated.
+    }
   }
+  return Deno.env.get(primaryName) ?? "";
+}
+
+/**
+ * New sb_secret_* keys are opaque API keys, not JWTs. They must be sent only
+ * in the apikey header. Legacy service_role JWT keys also need Authorization
+ * so PostgREST and Auth Admin receive the service_role claim.
+ */
+function serviceKeyHeaders(serviceKey: string): Record<string, string> {
+  const headers: Record<string, string> = { apikey: serviceKey };
+  if (!serviceKey.startsWith("sb_secret_")) {
+    headers.Authorization = `Bearer ${serviceKey}`;
+  }
+  return headers;
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -72,8 +87,7 @@ async function supabaseRest(
   const response = await fetch(url, {
     method,
     headers: {
-      apikey: serviceKey,
-      Authorization: `Bearer ${serviceKey}`,
+      ...serviceKeyHeaders(serviceKey),
       ...(body ? { "Content-Type": "application/json" } : {}),
       ...(method === "POST" || method === "PATCH" || method === "DELETE"
         ? { Prefer: "return=representation" }
@@ -95,7 +109,7 @@ async function findAuthUserByEmail(
   url.searchParams.set("page", "1");
   url.searchParams.set("per_page", "1000");
   const response = await fetch(url, {
-    headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}` },
+    headers: serviceKeyHeaders(serviceKey),
     signal: AbortSignal.timeout(10_000),
   });
   const data = await readJson(response);
@@ -199,8 +213,7 @@ async function inviteMember(args: {
     const inviteResponse = await fetch(inviteUrl, {
       method: "POST",
       headers: {
-        apikey: serviceKey,
-        Authorization: `Bearer ${serviceKey}`,
+        ...serviceKeyHeaders(serviceKey),
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
