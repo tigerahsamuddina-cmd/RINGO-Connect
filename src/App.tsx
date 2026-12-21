@@ -250,7 +250,7 @@ export default function App() {
       {notice && <div className="notice"><span>{notice}</span><button onClick={() => setNotice('')}><X size={15} /></button></div>}
       <div className="content">
         {section === 'overview' && <Overview companies={companies} contacts={contacts} deals={deals} tasks={tasks} totalPipeline={totalPipeline} companyById={companyById} loading={loading} />}
-        {section === 'prospecting' && <Prospecting workspace={workspace} userId={session.user.id} onNotice={setNotice} />}
+        {section === 'prospecting' && <Prospecting workspace={workspace} onNotice={setNotice} />}
         {section !== 'overview' && section !== 'prospecting' && <section className="data-section">
           <div className="section-heading"><div><div className="eyebrow">YOUR WORKSPACE</div><h2>{currentTitle}</h2><p className="muted">Manage {currentTitle.toLowerCase()} for {workspace.name}.</p></div>{addKind && <button className="button primary" onClick={() => setShowForm(addKind)}><Plus size={17} /> Add {addKind}</button>}</div>
           {loading ? <div className="empty-state"><LoaderCircle className="spin" /> Loading records...</div> : <DataTable section={section} contacts={visibleContacts} companies={visibleCompanies} deals={visibleDeals} tasks={visibleTasks} companyById={companyById} />}
@@ -317,6 +317,36 @@ type ProspectingCampaign = {
   created_at: string
 }
 
+type ProspectingRun = {
+  id: string
+  campaign_id: string
+  status: string
+  requested_limit: number
+  providers: string[]
+  discovered_count: number
+  inserted_count: number
+  updated_count: number
+  provider_logs: Array<Record<string, unknown>>
+  error_message: string | null
+  created_at: string
+}
+
+type ProspectingResult = {
+  id: string
+  company_name: string
+  website: string | null
+  industry: string | null
+  city: string | null
+  region: string | null
+  country: string | null
+  phones: string[]
+  emails: string[]
+  source_names: string[]
+  score: number
+  qualification_status: string
+  review_status: string
+}
+
 const discoveryProviders = [
   { name: 'Geoapify', detail: 'Local business discovery' },
   { name: 'Foursquare Places', detail: 'Places and business listings' },
@@ -324,34 +354,64 @@ const discoveryProviders = [
   { name: 'Overture Maps', detail: 'Open company and place data' },
 ]
 
-function Prospecting({ workspace, userId, onNotice }: {
+function Prospecting({ workspace, onNotice }: {
   workspace: Workspace
-  userId: string
   onNotice: (message: string) => void
 }) {
   const [campaigns, setCampaigns] = useState<ProspectingCampaign[]>([])
+  const [results, setResults] = useState<ProspectingResult[]>([])
+  const [activeCampaignId, setActiveCampaignId] = useState<string | null>(null)
+  const [latestRun, setLatestRun] = useState<ProspectingRun | null>(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  const [runningCampaignId, setRunningCampaignId] = useState<string | null>(null)
   const [showCreate, setShowCreate] = useState(false)
   const [name, setName] = useState('')
   const [industry, setIndustry] = useState('')
   const [location, setLocation] = useState('')
   const [providers, setProviders] = useState<string[]>(['OpenStreetMap / Overpass'])
+  const [connectionState, setConnectionState] = useState<'checking' | 'connected' | 'unavailable'>('checking')
   const [error, setError] = useState('')
+
+  async function scraperRequest<T>(body: Record<string, unknown>): Promise<T> {
+    const { data, error: invocationError } = await supabase.functions.invoke<T>('scraper-integration', {
+      body: { workspace_id: workspace.id, ...body },
+    })
+    if (invocationError) throw new Error(invocationError.message || 'The secure Scraper request failed.')
+    if (data && typeof data === 'object' && 'error' in data && typeof data.error === 'string') {
+      throw new Error(data.error)
+    }
+    return data as T
+  }
+
+  const checkConnection = useCallback(async () => {
+    setConnectionState('checking')
+    try {
+      await scraperRequest<{ connected: boolean }>({ action: 'handshake' })
+      setConnectionState('connected')
+    } catch {
+      setConnectionState('unavailable')
+    }
+  }, [workspace.id])
 
   const loadCampaigns = useCallback(async () => {
     setLoading(true)
-    const { data, error: queryError } = await supabase
-      .from('prospecting_campaigns')
-      .select('id,name,industry,location,providers,status,created_at')
-      .eq('workspace_id', workspace.id)
-      .order('created_at', { ascending: false })
-    if (queryError) setError(queryError.message)
-    setCampaigns((data || []) as ProspectingCampaign[])
-    setLoading(false)
+    try {
+      const data = await scraperRequest<ProspectingCampaign[]>({ action: 'list_campaigns' })
+      setCampaigns(Array.isArray(data) ? data : [])
+      setError('')
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Unable to load prospecting campaigns.')
+      setCampaigns([])
+    } finally {
+      setLoading(false)
+    }
   }, [workspace.id])
 
-  useEffect(() => { void loadCampaigns() }, [loadCampaigns])
+  useEffect(() => {
+    void loadCampaigns()
+    void checkConnection()
+  }, [loadCampaigns, checkConnection])
 
   function toggleProvider(provider: string) {
     setProviders(current => current.includes(provider)
@@ -364,31 +424,110 @@ function Prospecting({ workspace, userId, onNotice }: {
     if (providers.length === 0) { setError('Select at least one discovery provider.'); return }
     setSaving(true)
     setError('')
-    const { error: insertError } = await supabase.from('prospecting_campaigns').insert({
-      workspace_id: workspace.id,
-      created_by: userId,
-      name: name.trim(),
-      industry: industry.trim(),
-      location: location.trim(),
-      providers,
-      targeting: {},
-      status: 'draft',
-    })
-    setSaving(false)
-    if (insertError) { setError(insertError.message); return }
-    setName(''); setIndustry(''); setLocation('')
-    setProviders(['OpenStreetMap / Overpass'])
-    setShowCreate(false)
-    await loadCampaigns()
-    onNotice('Prospecting campaign saved. Live discovery will be enabled after the secure Scraper connection is complete.')
+    try {
+      await scraperRequest<ProspectingCampaign>({
+        action: 'create_campaign',
+        payload: {
+          name: name.trim(),
+          industry: industry.trim(),
+          location: location.trim(),
+          providers,
+          targeting: {},
+          status: 'draft',
+        },
+      })
+      setName('')
+      setIndustry('')
+      setLocation('')
+      setProviders(['OpenStreetMap / Overpass'])
+      setShowCreate(false)
+      await loadCampaigns()
+      onNotice('Prospecting campaign saved in your isolated workspace.')
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Campaign could not be saved.')
+    } finally {
+      setSaving(false)
+    }
   }
+
+  async function loadResults(campaignId: string) {
+    setActiveCampaignId(campaignId)
+    setError('')
+    try {
+      const data = await scraperRequest<ProspectingResult[]>({
+        action: 'list_results',
+        campaign_id: campaignId,
+        limit: 200,
+      })
+      setResults(Array.isArray(data) ? data : [])
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Unable to load prospecting results.')
+      setResults([])
+    }
+  }
+
+  async function runCampaign(campaign: ProspectingCampaign) {
+    if (connectionState !== 'connected' || runningCampaignId) return
+    setRunningCampaignId(campaign.id)
+    setActiveCampaignId(campaign.id)
+    setLatestRun(null)
+    setResults([])
+    setError('')
+    try {
+      const created = await scraperRequest<ProspectingRun>({
+        action: 'create_run',
+        campaign_id: campaign.id,
+        payload: {
+          requested_limit: 50,
+          providers: campaign.providers,
+          idempotency_key: crypto.randomUUID(),
+        },
+      })
+      setLatestRun(created)
+      let current = created
+      for (let attempt = 0; attempt < 45 && ['queued', 'running'].includes(current.status); attempt += 1) {
+        await new Promise(resolve => window.setTimeout(resolve, 2000))
+        current = await scraperRequest<ProspectingRun>({ action: 'get_run', run_id: created.id })
+        setLatestRun(current)
+      }
+      if (current.status === 'completed') {
+        await loadResults(campaign.id)
+        onNotice(`Discovery completed. ${current.discovered_count} companies found.`)
+      } else if (current.status === 'failed') {
+        setError(current.error_message || 'Discovery failed. Review the provider activity.')
+      } else if (current.status === 'cancelled') {
+        onNotice('Discovery run was cancelled.')
+      } else {
+        setError('Discovery is still processing. Refresh this campaign to check its status.')
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Discovery could not be started.')
+    } finally {
+      setRunningCampaignId(null)
+    }
+  }
+
+  async function reviewResult(resultId: string, reviewStatus: 'approved' | 'rejected') {
+    try {
+      await scraperRequest<ProspectingResult>({
+        action: 'review_result',
+        result_id: resultId,
+        payload: { review_status: reviewStatus },
+      })
+      if (activeCampaignId) await loadResults(activeCampaignId)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'The prospect review could not be saved.')
+    }
+  }
+
+  const activeCampaign = campaigns.find(campaign => campaign.id === activeCampaignId)
 
   return <section className="prospecting-page">
     <div className="section-heading prospecting-heading">
       <div>
         <div className="eyebrow">DISCOVER YOUR NEXT CUSTOMER</div>
         <h2>Prospecting</h2>
-        <p className="muted">Build targeted company lists and bring qualified opportunities into your CRM.</p>
+        <p className="muted">Build targeted company lists and bring reviewed opportunities into your CRM.</p>
       </div>
       <button className="button primary" onClick={() => setShowCreate(value => !value)}>
         <Plus size={17} /> New campaign
@@ -398,10 +537,12 @@ function Prospecting({ workspace, userId, onNotice }: {
     <div className="prospecting-status">
       <div className="prospecting-status-icon"><Radar size={20} /></div>
       <div className="prospecting-status-copy">
-        <strong>RINGO Scraper connection is being secured</strong>
-        <p>Your campaigns and provider selections are saved in this workspace. Live discovery is intentionally paused until workspace-level access is enforced by the Scraper service.</p>
+        <strong>{connectionState === 'connected' ? 'RINGO Scraper is connected' : connectionState === 'checking' ? 'Checking secure Scraper connection' : 'RINGO Scraper is not connected yet'}</strong>
+        <p>{connectionState === 'connected'
+          ? 'Campaigns, discovery runs, and prospect results are managed through the workspace-secured Scraper API.'
+          : 'The secure server connection must be configured before discovery can run. Your existing CRM data remains separate.'}</p>
       </div>
-      <span className="integration-badge"><i /> Integration setup</span>
+      <span className="integration-badge"><i /> {connectionState === 'connected' ? 'Connected' : connectionState === 'checking' ? 'Checking' : 'Setup required'}</span>
     </div>
 
     {error && <div className="alert error">{error}</div>}
@@ -415,7 +556,7 @@ function Prospecting({ workspace, userId, onNotice }: {
         </div>
         <label>Target location<input value={location} onChange={e => setLocation(e.target.value)} required minLength={2} maxLength={180} placeholder="Houston, Texas, United States" /></label>
         <div className="provider-picker">
-          <div className="provider-picker-head"><div><strong>Discovery providers</strong><p>Choose which sources this campaign should use. Nothing runs automatically.</p></div><span>{providers.length} selected</span></div>
+          <div className="provider-picker-head"><div><strong>Discovery providers</strong><p>Select the sources this campaign can use. Only the selected providers will run.</p></div><span>{providers.length} selected</span></div>
           <div className="provider-grid">
             {discoveryProviders.map(provider => <label className={providers.includes(provider.name) ? 'provider-option selected' : 'provider-option'} key={provider.name}>
               <input type="checkbox" checked={providers.includes(provider.name)} onChange={() => toggleProvider(provider.name)} />
@@ -433,13 +574,52 @@ function Prospecting({ workspace, userId, onNotice }: {
 
     <div className="prospecting-list-head"><div><div className="eyebrow">YOUR WORKSPACE</div><h3>Campaigns</h3></div><span className="panel-count">{campaigns.length} total</span></div>
     {loading ? <div className="empty-state"><LoaderCircle className="spin" /> Loading campaigns...</div> :
-      campaigns.length === 0 ? <div className="panel prospecting-empty"><div className="empty-icon"><Radar size={22} /></div><strong>No prospecting campaigns yet</strong><p>Create a campaign, choose your discovery providers, and save your targeting.</p><button className="button secondary" onClick={() => setShowCreate(true)}><Plus size={15} /> Create first campaign</button></div> :
+      campaigns.length === 0 ? <div className="panel prospecting-empty"><div className="empty-icon"><Radar size={22} /></div><strong>No prospecting campaigns yet</strong><p>Create a campaign and choose which discovery providers it should use.</p><button className="button secondary" onClick={() => setShowCreate(true)}><Plus size={15} /> Create first campaign</button></div> :
       <div className="prospecting-campaign-grid">{campaigns.map(campaign => <article className="panel prospecting-campaign-card" key={campaign.id}>
         <div className="campaign-card-top"><span className="campaign-icon"><Radar size={17} /></span><span className="campaign-status">{campaign.status}</span></div>
         <h3>{campaign.name}</h3><p className="campaign-industry">{campaign.industry} <span>·</span> {campaign.location}</p>
         <div className="campaign-provider-list">{campaign.providers.map(provider => <span key={provider}>{provider}</span>)}</div>
-        <div className="campaign-card-foot"><span>Created {new Date(campaign.created_at).toLocaleDateString()}</span><span className="campaign-paused">Run unavailable</span></div>
+        <div className="campaign-card-foot"><span>Created {new Date(campaign.created_at).toLocaleDateString()}</span><span>{runningCampaignId === campaign.id ? 'Discovery running' : 'Workspace campaign'}</span></div>
+        <div className="prospecting-form-actions">
+          <button className="button secondary" onClick={() => void loadResults(campaign.id)}>View prospects</button>
+          <button className="button primary" disabled={connectionState !== 'connected' || runningCampaignId !== null || campaign.status === 'archived'} onClick={() => void runCampaign(campaign)}>
+            {runningCampaignId === campaign.id ? <LoaderCircle className="spin" size={15} /> : <Radar size={15} />} Run discovery
+          </button>
+        </div>
       </article>)}</div>
     }
+
+    {latestRun && <section className="panel prospecting-results-panel">
+      <div className="panel-head">
+        <div><div className="eyebrow">LATEST DISCOVERY RUN</div><h3>{activeCampaign?.name || 'Campaign run'}</h3></div>
+        <span className="campaign-status">{latestRun.status}</span>
+      </div>
+      <div className="prospecting-run-stats">
+        <span><strong>{latestRun.discovered_count}</strong> discovered</span>
+        <span><strong>{latestRun.inserted_count}</strong> new</span>
+        <span><strong>{latestRun.updated_count}</strong> updated</span>
+      </div>
+      {latestRun.error_message && <div className="alert error">{latestRun.error_message}</div>}
+      {latestRun.provider_logs?.length > 0 && <div className="provider-log-list">{latestRun.provider_logs.slice(-8).map((log, index) => <div key={index}><strong>{String(log.provider || 'Provider')}</strong><span>{String(log.status || '—')}</span><small>{String(log.message || log.location || '')}</small></div>)}</div>}
+    </section>}
+
+    {activeCampaignId && <section className="panel prospecting-results-panel">
+      <div className="panel-head">
+        <div><div className="eyebrow">PROSPECT REVIEW</div><h3>{activeCampaign?.name || 'Campaign results'}</h3></div>
+        <span className="panel-count">{results.length} prospects</span>
+      </div>
+      {results.length === 0 ? <div className="prospecting-empty"><strong>No prospects available yet</strong><p>Run discovery or refresh the campaign results after a completed run.</p></div> :
+        <div className="table-wrap"><table><thead><tr><th>COMPANY</th><th>INDUSTRY</th><th>SCORE</th><th>SOURCE</th><th>REVIEW</th><th>ACTIONS</th></tr></thead><tbody>
+          {results.map(result => <tr key={result.id}>
+            <td><strong>{result.company_name}</strong><small>{result.website || [result.city, result.region, result.country].filter(Boolean).join(', ') || '—'}</small></td>
+            <td>{result.industry || '—'}</td>
+            <td>{result.score}</td>
+            <td>{result.source_names.join(', ') || '—'}</td>
+            <td><span className="status-pill">{result.review_status}</span></td>
+            <td>{result.review_status === 'pending' ? <div className="prospecting-form-actions"><button className="button secondary" onClick={() => void reviewResult(result.id, 'rejected')}>Reject</button><button className="button primary" onClick={() => void reviewResult(result.id, 'approved')}>Approve</button></div> : result.review_status === 'approved' ? 'Approved' : result.review_status === 'imported' ? 'Imported' : 'Rejected'}</td>
+          </tr>)}
+        </tbody></table></div>
+      }
+    </section>}
   </section>
 }
