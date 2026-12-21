@@ -400,7 +400,7 @@ export default function App() {
 
       if (kind === 'company') {
         const rows = await fetchAllWorkspaceRows('companies', 'id,name', workspace.id)
-        existing.companies = rows as CsvImportExisting['companies']
+        existing.companies = rows.map(row => ({ id: String(row.id), name: String(row.name ?? '') }))
         existing.companyIds = new Set(rows.map(row => String(row.id)))
       } else if (kind === 'contact') {
         const [companyRows, contactRows] = await Promise.all([
@@ -408,7 +408,7 @@ export default function App() {
           fetchAllWorkspaceRows('contacts', 'id,first_name,last_name,email,company_id', workspace.id),
         ])
         existing.companyIds = new Set(companyRows.map(row => String(row.id)))
-        existing.contacts = contactRows as CsvImportExisting['contacts']
+        existing.contacts = contactRows.map(row => ({ id: String(row.id), first_name: String(row.first_name ?? ''), last_name: String(row.last_name ?? ''), email: row.email == null ? null : String(row.email), company_id: row.company_id == null ? null : String(row.company_id) }))
       } else if (kind === 'deal') {
         const [companyRows, contactRows, dealRows] = await Promise.all([
           fetchAllWorkspaceRows('companies', 'id,name', workspace.id),
@@ -417,7 +417,7 @@ export default function App() {
         ])
         existing.companyIds = new Set(companyRows.map(row => String(row.id)))
         existing.contactIds = new Set(contactRows.map(row => String(row.id)))
-        existing.deals = dealRows as CsvImportExisting['deals']
+        existing.deals = dealRows.map(row => ({ id: String(row.id), title: String(row.title ?? ''), stage: String(row.stage ?? ''), amount: Number(row.amount ?? 0), currency: String(row.currency ?? 'USD'), company_id: row.company_id == null ? null : String(row.company_id) }))
       } else {
         const [companyRows, contactRows, dealRows, taskRows] = await Promise.all([
           fetchAllWorkspaceRows('companies', 'id,name', workspace.id),
@@ -428,7 +428,7 @@ export default function App() {
         existing.companyIds = new Set(companyRows.map(row => String(row.id)))
         existing.contactIds = new Set(contactRows.map(row => String(row.id)))
         existing.dealIds = new Set(dealRows.map(row => String(row.id)))
-        existing.tasks = taskRows as CsvImportExisting['tasks']
+        existing.tasks = taskRows.map(row => ({ id: String(row.id), title: String(row.title ?? ''), due_at: row.due_at == null ? null : String(row.due_at), assigned_to: row.assigned_to == null ? null : String(row.assigned_to) }))
       }
 
       const rows = buildCsvImportRows(kind, matrix, existing)
