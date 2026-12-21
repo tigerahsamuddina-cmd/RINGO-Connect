@@ -1,4 +1,5 @@
 import { buildCsvImportRows, parseCsvRows } from '../src/lib/csvImport.ts'
+import type { CsvImportExisting } from '../src/lib/csvImport.ts'
 
 function equal(actual: unknown, expected: unknown, message: string) {
   if (JSON.stringify(actual) !== JSON.stringify(expected)) {
@@ -10,7 +11,7 @@ function truthy(value: unknown, message: string) {
   if (!value) throw new Error(message)
 }
 
-const emptyExisting = () => ({
+const emptyExisting = (): CsvImportExisting => ({
   companies: [],
   contacts: [],
   deals: [],
