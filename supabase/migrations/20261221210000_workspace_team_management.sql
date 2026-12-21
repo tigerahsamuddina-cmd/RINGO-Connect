@@ -37,3 +37,9 @@ using (
       and private.current_user_is_workspace_member(wm.workspace_id)
   )
 );
+
+-- Membership changes are restricted to the trusted Edge Function using the service role.
+-- Authenticated app clients may read memberships within their workspace, but cannot
+-- insert, update, or delete membership rows directly.
+revoke insert, update, delete on table public.workspace_members from anon, authenticated;
+grant select on table public.workspace_members to authenticated;
