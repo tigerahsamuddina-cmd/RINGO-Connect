@@ -1,3 +1,5 @@
+import { readApiKey, serviceKeyHeaders } from "../_shared/supabase_api_keys.ts";
+
 const encoder = new TextEncoder();
 
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
@@ -8,7 +10,7 @@ const json = (body: unknown, status = 200, headers: Record<string, string> = {})
 
 function allowedOrigins(): string[] {
   return (Deno.env.get("CONNECT_ALLOWED_ORIGINS") ??
-    "https://app.ringooutbound.com,http://localhost:5173")
+    "http://localhost:5173")
     .split(",").map((value) => value.trim()).filter(Boolean);
 }
 
@@ -20,18 +22,7 @@ function corsHeaders(): Record<string, string> {
   };
 }
 
-function readKey(primaryName: string, keyMapName: string): string {
-  const direct = Deno.env.get(primaryName);
-  if (direct) return direct;
-  const rawMap = Deno.env.get(keyMapName);
-  if (!rawMap) return "";
-  try {
-    const keys = JSON.parse(rawMap) as Record<string, string>;
-    return keys.default ?? "";
-  } catch {
-    return "";
-  }
-}
+
 
 function base64Url(bytes: Uint8Array): string {
   let binary = "";
@@ -149,8 +140,7 @@ async function supabaseRest(
   const response = await fetch(url, {
     method,
     headers: {
-      apikey: serviceKey,
-      Authorization: `Bearer ${serviceKey}`,
+      ...serviceKeyHeaders(serviceKey),
       ...(body ? { "Content-Type": "application/json" } : {}),
       ...(method === "POST" ? { Prefer: "return=representation" } : {}),
     },
@@ -355,9 +345,9 @@ Deno.serve(async (request: Request) => {
   const bearer = authorization.match(/^Bearer\s+(.+)$/i)?.[1];
   if (!bearer) return json({ error: "Sign in to RINGO Connect first." }, 401, headers);
 
-  const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
-  const publishableKey = readKey("SUPABASE_ANON_KEY", "SUPABASE_PUBLISHABLE_KEYS");
-  const serviceKey = readKey("SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_SECRET_KEYS");
+  const supabaseUrl = (Deno.env.get("SUPABASE_URL") ?? "").replace(/\/+$/, "");
+  const publishableKey = readApiKey("SUPABASE_ANON_KEY", "SUPABASE_PUBLISHABLE_KEYS", (name) => Deno.env.get(name));
+  const serviceKey = readApiKey("SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_SECRET_KEYS", (name) => Deno.env.get(name));
   const integrationSecret = Deno.env.get("CONNECT_INTEGRATION_SECRET") ?? "";
   const scraperUrl = (Deno.env.get("SCRAPER_API_URL") ?? "").replace(/\/+$/, "");
   if (!supabaseUrl || !publishableKey || !serviceKey || integrationSecret.length < 32 || !scraperUrl) {
@@ -402,7 +392,7 @@ Deno.serve(async (request: Request) => {
   membershipUrl.searchParams.set("user_id", `eq.${user.id}`);
   membershipUrl.searchParams.set("limit", "1");
   const membershipResponse = await fetch(membershipUrl, {
-    headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}` },
+    headers: serviceKeyHeaders(serviceKey),
     signal: AbortSignal.timeout(8_000),
   }).catch(() => null);
   if (!membershipResponse?.ok) {
