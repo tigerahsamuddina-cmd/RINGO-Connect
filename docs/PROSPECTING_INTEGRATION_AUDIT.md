@@ -78,6 +78,7 @@ Additional pre-production tests still needed include concurrent import retries, 
 - Subscription entitlements, provider usage limits, and billing enforcement are not yet implemented.
 - The existing Connect Supabase `prospecting_*` schema remains workspace-protected, but the current Prospecting UI talks to the Scraper-owned `connect_*` persistence through the Edge Function. Do not treat those two data stores as synchronized until a deliberate sync contract is implemented.
 - The Edge Function secrets `CONNECT_INTEGRATION_SECRET`, `SCRAPER_API_URL`, and `CONNECT_ALLOWED_ORIGINS` have not been configured.
+- The Edge Functions prefer Supabase's current `SUPABASE_PUBLISHABLE_KEYS` and `SUPABASE_SECRET_KEYS` environment values, with legacy JWT keys as a compatibility fallback. Opaque `sb_secret_*` keys are sent via `apikey` only; they must never be copied into `Authorization: Bearer`. The browser's signed-in user JWT remains the Authorization credential for user validation.
 - No Edge Function or Scraper service has been deployed for this integration. The feature branches and pull requests still require review and merge.
 
 ## Safety boundaries
