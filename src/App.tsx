@@ -287,14 +287,28 @@ export default function App() {
     }
 
     const query = supabase.from(table as any)
-    const result = editingRecord
-      ? await query.update(payload as any).eq('id', editingRecord.id).eq('workspace_id', workspace.id)
-      : await query.insert({ ...payload, workspace_id: workspace.id, created_by: session.user.id } as any)
-
-    setRecordSaving(false)
-    if (result.error) {
-      setNotice(result.error.message)
-      return
+    if (editingRecord) {
+      const { data, error } = await query.update(payload as any)
+        .eq('id', editingRecord.id)
+        .eq('workspace_id', workspace.id)
+        .select('id')
+        .maybeSingle()
+      setRecordSaving(false)
+      if (error) {
+        setNotice(error.message)
+        return
+      }
+      if (!data) {
+        setNotice('This record could not be found in the selected workspace. Refresh and try again.')
+        return
+      }
+    } else {
+      const { error } = await query.insert({ ...payload, workspace_id: workspace.id, created_by: session.user.id } as any)
+      setRecordSaving(false)
+      if (error) {
+        setNotice(error.message)
+        return
+      }
     }
     setShowForm(null)
     setEditingRecord(null)
@@ -314,14 +328,20 @@ export default function App() {
       ? `${(record as Contact).first_name} ${(record as Contact).last_name}`.trim()
       : kind === 'company'
         ? (record as Company).name
-        : record.title
+        : 'title' in record ? String(record.title ?? 'record') : 'record'
     if (!window.confirm(`Delete "${label}" from this workspace? This action cannot be undone.`)) return
-    const { error } = await supabase.from(tableByKind[kind] as any)
+    const { data, error } = await supabase.from(tableByKind[kind] as any)
       .delete()
       .eq('id', record.id)
       .eq('workspace_id', workspace.id)
+      .select('id')
+      .maybeSingle()
     if (error) {
       setNotice(error.message)
+      return
+    }
+    if (!data) {
+      setNotice('This record could not be found in the selected workspace. Refresh and try again.')
       return
     }
     setNotice(`${kind[0].toUpperCase() + kind.slice(1)} deleted.`)
