@@ -431,6 +431,7 @@ export default function App() {
       kind={showForm}
       companies={companies}
       contacts={contacts}
+      deals={deals}
       members={members}
       record={editingRecord?.kind === showForm ? editingRecord.record : null}
       saving={recordSaving}
@@ -557,10 +558,11 @@ function toDateTimeLocal(value: unknown): string {
   return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
 }
 
-function RecordModal({ kind, companies, contacts, members, record, saving, error, onClose, onSubmit }: {
+function RecordModal({ kind, companies, contacts, deals, members, record, saving, error, onClose, onSubmit }: {
   kind: FormKind
   companies: Company[]
   contacts: Contact[]
+  deals: Deal[]
   members: WorkspaceMember[]
   record: Record<string, unknown> | null
   saving: boolean
@@ -608,7 +610,7 @@ function RecordModal({ kind, companies, contacts, members, record, saving, error
         <div className="two-fields"><label>Status<select name="status" defaultValue={field('status', 'open')}><option value="open">Open</option><option value="in_progress">In progress</option><option value="done">Done</option><option value="cancelled">Cancelled</option></select></label><label>Priority<select name="priority" defaultValue={field('priority', 'medium')}><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label></div>
         <label>Assigned to<select name="assigned_to" defaultValue={field('assigned_to')}><option value="">Unassigned</option>{members.map(member => <option key={member.user_id} value={member.user_id}>{member.full_name || member.email}</option>)}</select></label>
         <div className="two-fields"><label>Related company<select name="related_company_id" defaultValue={field('related_company_id')}><option value="">None</option>{companies.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label><label>Related contact<select name="related_contact_id" defaultValue={field('related_contact_id')}><option value="">None</option>{contacts.map(c => <option key={c.id} value={c.id}>{c.first_name} {c.last_name}</option>)}</select></label></div>
-        <label>Related deal<select name="related_deal_id" defaultValue={field('related_deal_id')}><option value="">None</option>{/* deal records are loaded with the workspace form; choose a deal from the CRM table when this selector is enabled. */}</select></label>
+        <label>Related deal<select name="related_deal_id" defaultValue={field('related_deal_id')}><option value="">None</option>{deals.map(deal => <option key={deal.id} value={deal.id}>{deal.title}</option>)}</select></label>
         <label>Due date<input name="due_at" type="datetime-local" defaultValue={toDateTimeLocal(field('due_at'))} /></label>
       </>}
       <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose} disabled={saving}>Cancel</button><button className="button primary" disabled={saving}>{saving ? <LoaderCircle className="spin" size={16} /> : record ? <Pencil size={16} /> : <Plus size={16} />} {saving ? 'Saving...' : record ? 'Save changes' : `Save ${label}`}</button></div>
