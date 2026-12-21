@@ -105,6 +105,8 @@ function resolveScraperCall(body: ProxyBody): ScraperCall | null {
       return campaignId && payload
         ? { method: "POST", path: `/api/integrations/connect/campaigns/${campaignId}/runs`, body: payload }
         : null;
+    case "import_result":
+      return resultId ? { method: "GET", path: `/api/integrations/connect/results/${resultId}` } : null;
     case "get_run":
       return runId ? { method: "GET", path: `/api/integrations/connect/runs/${runId}` } : null;
     case "cancel_run":
@@ -131,6 +133,191 @@ function resolveScraperCall(body: ProxyBody): ScraperCall | null {
     default:
       return null;
   }
+}
+
+
+async function supabaseRest(
+  supabaseUrl: string,
+  serviceKey: string,
+  table: string,
+  query: Record<string, string>,
+  method = "GET",
+  body?: Record<string, unknown>,
+): Promise<{ response: Response; data: unknown }> {
+  const url = new URL(`${supabaseUrl}/rest/v1/${table}`);
+  for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value);
+  const response = await fetch(url, {
+    method,
+    headers: {
+      apikey: serviceKey,
+      Authorization: `Bearer ${serviceKey}`,
+      ...(body ? { "Content-Type": "application/json" } : {}),
+      ...(method === "POST" ? { Prefer: "return=representation" } : {}),
+    },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+    signal: AbortSignal.timeout(12_000),
+  });
+  const text = await response.text();
+  let data: unknown = null;
+  try { data = text ? JSON.parse(text) : null; } catch { data = null; }
+  return { response, data };
+}
+
+async function importApprovedResult(args: {
+  result: Record<string, unknown>;
+  workspaceId: string;
+  userId: string;
+  role: string;
+  supabaseUrl: string;
+  serviceKey: string;
+  scraperUrl: string;
+  scraperToken: string;
+}): Promise<{ status: number; body: Record<string, unknown> }> {
+  const { result, workspaceId, userId, role, supabaseUrl, serviceKey, scraperUrl, scraperToken } = args;
+  if (!["owner", "admin", "manager"].includes(role)) {
+    return { status: 403, body: { error: "Your workspace role cannot import prospects." } };
+  }
+  if (result.workspace_id !== workspaceId) {
+    return { status: 403, body: { error: "The prospect does not belong to this workspace." } };
+  }
+  if (result.review_status === "imported") {
+    const ids = isRecord(result.imported_record_ids) ? result.imported_record_ids : {};
+    return {
+      status: 200,
+      body: { imported: true, already_imported: true, company_id: ids.company_id ?? null, contact_id: ids.contact_id ?? null },
+    };
+  }
+  if (result.review_status !== "approved") {
+    return { status: 409, body: { error: "Approve this prospect before importing it." } };
+  }
+
+  const companyName = typeof result.company_name === "string" ? result.company_name.trim().slice(0, 180) : "";
+  if (!companyName) return { status: 422, body: { error: "The prospect has no valid company name." } };
+  const location = [
+    typeof result.city === "string" ? result.city : "",
+    typeof result.region === "string" ? result.region : "",
+    typeof result.country === "string" ? result.country : "",
+  ].filter(Boolean).join(", ").slice(0, 240);
+  const companyFields: Record<string, unknown> = {
+    workspace_id: workspaceId,
+    name: companyName,
+    created_by: userId,
+  };
+  if (typeof result.website === "string" && result.website.trim()) companyFields.website = result.website.trim().slice(0, 500);
+  if (typeof result.industry === "string" && result.industry.trim()) companyFields.industry = result.industry.trim().slice(0, 180);
+  if (location) companyFields.location = location;
+  if (typeof result.description === "string" && result.description.trim()) companyFields.description = result.description.trim().slice(0, 4000);
+
+  // Find first using a case-insensitive workspace-scoped lookup; insert only if absent.
+  const companyLookup = await supabaseRest(
+    supabaseUrl, serviceKey, "companies",
+    { select: "id", workspace_id: `eq.${workspaceId}`, name: `ilike.${companyName}`, limit: "1" },
+  );
+  if (!companyLookup.response.ok) return { status: 502, body: { error: "Could not check for an existing CRM company." } };
+  let companyId = Array.isArray(companyLookup.data) && isRecord(companyLookup.data[0])
+    ? String(companyLookup.data[0].id ?? "") : "";
+
+  if (!companyId) {
+    const companyInsert = await supabaseRest(
+      supabaseUrl, serviceKey, "companies", {},
+      "POST", companyFields,
+    );
+    if (companyInsert.response.ok && Array.isArray(companyInsert.data) && isRecord(companyInsert.data[0])) {
+      companyId = String(companyInsert.data[0].id ?? "");
+    } else if (companyInsert.response.status === 409) {
+      const retryLookup = await supabaseRest(
+        supabaseUrl, serviceKey, "companies",
+        { select: "id", workspace_id: `eq.${workspaceId}`, name: `ilike.${companyName}`, limit: "1" },
+      );
+      if (retryLookup.response.ok && Array.isArray(retryLookup.data) && isRecord(retryLookup.data[0])) {
+        companyId = String(retryLookup.data[0].id ?? "");
+      }
+    }
+  }
+  if (!UUID_RE.test(companyId)) return { status: 502, body: { error: "The CRM company could not be created or resolved." } };
+
+  const people = Array.isArray(result.decision_makers) ? result.decision_makers : [];
+  const contactIds: string[] = [];
+  for (const person of people.slice(0, 10)) {
+    if (!isRecord(person)) continue;
+    const email = String(person.email ?? person.work_email ?? "").trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 320) continue;
+    const displayName = String(person.full_name ?? person.name ?? "").trim();
+    const firstName = String(person.first_name ?? displayName.split(/\s+/)[0] ?? "").trim().slice(0, 100);
+    const lastName = String(person.last_name ?? displayName.split(/\s+/).slice(1).join(" ") ?? "").trim().slice(0, 100);
+    if (!firstName || !lastName) continue;
+
+    const contactLookup = await supabaseRest(
+      supabaseUrl, serviceKey, "contacts",
+      { select: "id", workspace_id: `eq.${workspaceId}`, email: `ilike.${email}`, limit: "1" },
+    );
+    if (!contactLookup.response.ok) continue;
+    let contactId = Array.isArray(contactLookup.data) && isRecord(contactLookup.data[0])
+      ? String(contactLookup.data[0].id ?? "") : "";
+    if (!contactId) {
+      const contactFields: Record<string, unknown> = {
+        workspace_id: workspaceId,
+        company_id: companyId,
+        first_name: firstName,
+        last_name: lastName,
+        email,
+        lifecycle_stage: "prospect",
+        source: "RINGO Scraper",
+        created_by: userId,
+      };
+      const title = String(person.title ?? person.job_title ?? person.position ?? "").trim().slice(0, 180);
+      const phone = String(person.phone ?? person.phone_number ?? "").trim().slice(0, 80);
+      if (title) contactFields.title = title;
+      if (phone) contactFields.phone = phone;
+      const contactInsert = await supabaseRest(
+        supabaseUrl, serviceKey, "contacts", {}, "POST", contactFields,
+      );
+      if (contactInsert.response.ok && Array.isArray(contactInsert.data) && isRecord(contactInsert.data[0])) {
+        contactId = String(contactInsert.data[0].id ?? "");
+      } else if (contactInsert.response.status === 409) {
+        const retryContact = await supabaseRest(
+          supabaseUrl, serviceKey, "contacts",
+          { select: "id", workspace_id: `eq.${workspaceId}`, email: `ilike.${email}`, limit: "1" },
+        );
+        if (retryContact.response.ok && Array.isArray(retryContact.data) && isRecord(retryContact.data[0])) {
+          contactId = String(retryContact.data[0].id ?? "");
+        }
+      }
+    }
+    if (UUID_RE.test(contactId)) contactIds.push(contactId);
+  }
+
+  const contactId = contactIds[0] ?? "";
+  let acknowledgement: Response;
+  try {
+    acknowledgement = await fetch(
+      `${scraperUrl}/api/integrations/connect/results/${String(result.id)}/mark-imported`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${scraperToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ company_id: companyId, contact_id: contactId || null }),
+        signal: AbortSignal.timeout(12_000),
+      },
+    );
+  } catch {
+    return { status: 502, body: { error: "CRM records were saved, but Scraper could not confirm the import. Retry safely." } };
+  }
+  if (!acknowledgement.ok) {
+    return { status: 502, body: { error: "CRM records were saved, but Scraper did not confirm the import. Retry safely." } };
+  }
+  return {
+    status: 200,
+    body: {
+      imported: true,
+      already_imported: false,
+      company_id: companyId,
+      contact_id: contactId || null,
+      contacts_imported: contactIds.length,
+    },
+  };
 }
 
 Deno.serve(async (request: Request) => {
@@ -247,6 +434,30 @@ Deno.serve(async (request: Request) => {
   } catch {
     responseBody = { error: "RINGO Scraper returned an unreadable response." };
   }
+
+  if (!scraperResponse.ok) {
+    return json(
+      responseBody ?? { error: "RINGO Scraper request failed." },
+      scraperResponse.status,
+      headers,
+    );
+  }
+
+  if (body.action === "import_result") {
+    if (!isRecord(responseBody)) return json({ error: "RINGO Scraper returned an invalid prospect record." }, 502, headers);
+    const imported = await importApprovedResult({
+      result: responseBody,
+      workspaceId,
+      userId: user.id,
+      role,
+      supabaseUrl,
+      serviceKey,
+      scraperUrl,
+      scraperToken: token,
+    });
+    return json(imported.body, imported.status, headers);
+  }
+
   return json(
     responseBody ?? {},
     scraperResponse.status,
