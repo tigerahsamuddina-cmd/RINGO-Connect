@@ -357,7 +357,7 @@ export default function App() {
         .order('created_at', { ascending: true })
         .range(offset, offset + limit - 1)
       if (error) throw error
-      const page = (data || []) as Record<string, unknown>[]
+      const page = (data || []) as unknown as Record<string, unknown>[]
       records.push(...page)
       if (page.length < limit) return records
     }
