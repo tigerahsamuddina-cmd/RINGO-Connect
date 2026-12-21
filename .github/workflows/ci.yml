@@ -34,3 +34,6 @@ jobs:
             [ -f "$file" ] || continue
             deno check "$file"
           done
+
+      - name: Test Supabase API key handling
+        run: deno test supabase/functions/_shared/*.test.ts
