@@ -36,4 +36,4 @@ jobs:
           done
 
       - name: Test Supabase API key handling
-        run: deno test supabase/functions/_shared/supabase_api_keys.test.ts
+        run: deno test supabase/functions/_shared/*.test.ts
