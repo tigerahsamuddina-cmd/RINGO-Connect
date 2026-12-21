@@ -26,6 +26,14 @@ Do not connect the browser directly to the Scraper API and do not expose its ses
 6. Add cross-tenant tests proving workspace A cannot read, update, run, or import workspace B records.
 7. Only then enable the Prospecting run action in the Connect UI.
 
+## Verification status
+
+- The four new Prospecting tables were confirmed present in the dedicated Connect database with RLS enabled.
+- Workspace membership policies were verified on campaign reads/writes, run/result reads, and owner/admin usage reads.
+- Composite foreign keys were verified for campaign/run ownership and imported CRM record ownership.
+- The exposed `public.create_workspace` function is now an invoker wrapper; the elevated implementation is in the private schema. The Supabase security advisor returned no remaining security lints.
+- The frontend build has not yet been executed in a local runtime. A GitHub Actions build workflow has been added to verify TypeScript and the Vite production build.
+
 ## Safety boundaries
 
 - The internal CRM repository, database, and deployment were not modified.
