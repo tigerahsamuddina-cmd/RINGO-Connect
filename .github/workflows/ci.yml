@@ -2,7 +2,7 @@ name: RINGO Connect checks
 
 on:
   pull_request:
-    branches: [main, feat/crm-matching-design]
+    branches: [main, feat/crm-matching-design, feat/crm-csv-export]
   push:
     branches: [main, feat/crm-matching-design]
 
