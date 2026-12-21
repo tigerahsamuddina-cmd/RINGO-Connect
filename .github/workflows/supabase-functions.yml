@@ -1,0 +1,24 @@
+name: Supabase Edge Function checks
+
+on:
+  pull_request:
+    branches: [feat/crm-matching-design]
+  push:
+    branches: [feat/scraper-server-bridge]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Type-check Scraper integration function
+        run: deno check supabase/functions/scraper-integration/index.ts
+
+      - name: Test Supabase API key handling
+        run: deno test supabase/functions/_shared/supabase_api_keys.test.ts
