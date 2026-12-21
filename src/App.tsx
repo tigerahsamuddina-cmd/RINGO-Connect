@@ -307,6 +307,17 @@ function RecordModal({ kind, companies, onClose, onSubmit }: { kind: FormKind; c
 }
 
 
+async function invokeScraper<T>(workspaceId: string, body: Record<string, unknown>): Promise<T> {
+  const { data, error: invocationError } = await supabase.functions.invoke<T>('scraper-integration', {
+    body: { workspace_id: workspaceId, ...body },
+  })
+  if (invocationError) throw new Error(invocationError.message || 'The secure Scraper request failed.')
+  if (data && typeof data === 'object' && 'error' in data && typeof data.error === 'string') {
+    throw new Error(data.error)
+  }
+  return data as T
+}
+
 type ProspectingCampaign = {
   id: string
   name: string
@@ -373,21 +384,10 @@ function Prospecting({ workspace, onNotice }: {
   const [connectionState, setConnectionState] = useState<'checking' | 'connected' | 'unavailable'>('checking')
   const [error, setError] = useState('')
 
-  async function scraperRequest<T>(body: Record<string, unknown>): Promise<T> {
-    const { data, error: invocationError } = await supabase.functions.invoke<T>('scraper-integration', {
-      body: { workspace_id: workspace.id, ...body },
-    })
-    if (invocationError) throw new Error(invocationError.message || 'The secure Scraper request failed.')
-    if (data && typeof data === 'object' && 'error' in data && typeof data.error === 'string') {
-      throw new Error(data.error)
-    }
-    return data as T
-  }
-
   const checkConnection = useCallback(async () => {
     setConnectionState('checking')
     try {
-      await scraperRequest<{ connected: boolean }>({ action: 'handshake' })
+      await invokeScraper<{ connected: boolean }>(workspace.id, { action: 'handshake' })
       setConnectionState('connected')
     } catch {
       setConnectionState('unavailable')
@@ -397,7 +397,7 @@ function Prospecting({ workspace, onNotice }: {
   const loadCampaigns = useCallback(async () => {
     setLoading(true)
     try {
-      const data = await scraperRequest<ProspectingCampaign[]>({ action: 'list_campaigns' })
+      const data = await invokeScraper<ProspectingCampaign[]>(workspace.id, { action: 'list_campaigns' })
       setCampaigns(Array.isArray(data) ? data : [])
       setError('')
     } catch (e) {
@@ -425,7 +425,7 @@ function Prospecting({ workspace, onNotice }: {
     setSaving(true)
     setError('')
     try {
-      await scraperRequest<ProspectingCampaign>({
+      await invokeScraper<ProspectingCampaign>(workspace.id, {
         action: 'create_campaign',
         payload: {
           name: name.trim(),
@@ -454,7 +454,7 @@ function Prospecting({ workspace, onNotice }: {
     setActiveCampaignId(campaignId)
     setError('')
     try {
-      const data = await scraperRequest<ProspectingResult[]>({
+      const data = await invokeScraper<ProspectingResult[]>(workspace.id, {
         action: 'list_results',
         campaign_id: campaignId,
         limit: 200,
@@ -474,7 +474,7 @@ function Prospecting({ workspace, onNotice }: {
     setResults([])
     setError('')
     try {
-      const created = await scraperRequest<ProspectingRun>({
+      const created = await invokeScraper<ProspectingRun>(workspace.id, {
         action: 'create_run',
         campaign_id: campaign.id,
         payload: {
@@ -509,7 +509,7 @@ function Prospecting({ workspace, onNotice }: {
 
   async function reviewResult(resultId: string, reviewStatus: 'approved' | 'rejected') {
     try {
-      await scraperRequest<ProspectingResult>({
+      await invokeScraper<ProspectingResult>(workspace.id, {
         action: 'review_result',
         result_id: resultId,
         payload: { review_status: reviewStatus },
