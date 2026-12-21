@@ -376,6 +376,8 @@ function Prospecting({ workspace, onNotice }: {
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [runningCampaignId, setRunningCampaignId] = useState<string | null>(null)
+  const [selectingRunCampaignId, setSelectingRunCampaignId] = useState<string | null>(null)
+  const [runProviders, setRunProviders] = useState<string[]>([])
   const [showCreate, setShowCreate] = useState(false)
   const [editingCampaignId, setEditingCampaignId] = useState<string | null>(null)
   const [name, setName] = useState('')
@@ -482,8 +484,9 @@ function Prospecting({ workspace, onNotice }: {
     }
   }
 
-  async function runCampaign(campaign: ProspectingCampaign) {
+  async function runCampaign(campaign: ProspectingCampaign, selectedProviders: string[]) {
     if (connectionState !== 'connected' || runningCampaignId) return
+    if (selectedProviders.length === 0) { setError('Select at least one provider for this run.'); return }
     setRunningCampaignId(campaign.id)
     setActiveCampaignId(campaign.id)
     setLatestRun(null)
@@ -495,10 +498,12 @@ function Prospecting({ workspace, onNotice }: {
         campaign_id: campaign.id,
         payload: {
           requested_limit: 50,
-          providers: campaign.providers,
+          providers: selectedProviders,
           idempotency_key: crypto.randomUUID(),
         },
       })
+      setSelectingRunCampaignId(null)
+      setRunProviders([])
       setLatestRun(created)
       let current = created
       for (let attempt = 0; attempt < 45 && ['queued', 'running'].includes(current.status); attempt += 1) {
@@ -633,10 +638,30 @@ function Prospecting({ workspace, onNotice }: {
             setError('')
           }}>Edit</button>
           <button className="button secondary" onClick={() => void loadResults(campaign.id)}>View prospects</button>
-          <button className="button primary" disabled={connectionState !== 'connected' || runningCampaignId !== null || campaign.status === 'archived'} onClick={() => void runCampaign(campaign)}>
-            {runningCampaignId === campaign.id ? <LoaderCircle className="spin" size={15} /> : <Radar size={15} />} Run discovery
+          <button className="button primary" disabled={connectionState !== 'connected' || runningCampaignId !== null || campaign.status === 'archived'} onClick={() => {
+            setSelectingRunCampaignId(current => current === campaign.id ? null : campaign.id)
+            setRunProviders([])
+            setError('')
+          }}>
+            <Radar size={15} /> Choose providers
           </button>
         </div>
+        {selectingRunCampaignId === campaign.id && <div className="provider-picker run-provider-picker">
+          <div className="provider-picker-head"><div><strong>Choose providers for this run</strong><p>Only sources saved on this campaign are available. Select one or more.</p></div><span>{runProviders.length} selected</span></div>
+          <div className="provider-grid">
+            {campaign.providers.map(provider => <label className={runProviders.includes(provider) ? 'provider-option selected' : 'provider-option'} key={provider}>
+              <input type="checkbox" checked={runProviders.includes(provider)} onChange={() => setRunProviders(current => current.includes(provider) ? current.filter(item => item !== provider) : [...current, provider])} />
+              <span className="provider-check">{runProviders.includes(provider) ? <Check size={13} /> : null}</span>
+              <span className="provider-option-copy"><strong>{provider}</strong><small>Use in this discovery run</small></span>
+            </label>)}
+          </div>
+          <div className="prospecting-form-actions">
+            <button className="button secondary" onClick={() => { setSelectingRunCampaignId(null); setRunProviders([]) }}>Cancel</button>
+            <button className="button primary" disabled={runProviders.length === 0 || runningCampaignId !== null} onClick={() => void runCampaign(campaign, runProviders)}>
+              <Radar size={15} /> Start selected providers
+            </button>
+          </div>
+        </div>}
       </article>)}</div>
     }
 
