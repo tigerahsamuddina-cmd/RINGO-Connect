@@ -539,7 +539,7 @@ function toDateTimeLocal(value: unknown): string {
   return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
 }
 
-function RecordModal({ kind, companies, contacts, record, saving, onClose, onSubmit }: {
+function RecordModal({ kind, companies, contacts, record, saving, error, onClose, onSubmit }: {
   kind: FormKind
   companies: Company[]
   contacts: Contact[]
