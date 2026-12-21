@@ -377,6 +377,7 @@ function Prospecting({ workspace, onNotice }: {
   const [saving, setSaving] = useState(false)
   const [runningCampaignId, setRunningCampaignId] = useState<string | null>(null)
   const [showCreate, setShowCreate] = useState(false)
+  const [editingCampaignId, setEditingCampaignId] = useState<string | null>(null)
   const [name, setName] = useState('')
   const [industry, setIndustry] = useState('')
   const [location, setLocation] = useState('')
@@ -425,24 +426,39 @@ function Prospecting({ workspace, onNotice }: {
     setSaving(true)
     setError('')
     try {
-      await invokeScraper<ProspectingCampaign>(workspace.id, {
-        action: 'create_campaign',
-        payload: {
-          name: name.trim(),
-          industry: industry.trim(),
-          location: location.trim(),
-          providers,
-          targeting: {},
-          status: 'draft',
-        },
-      })
+      await invokeScraper<ProspectingCampaign>(
+        workspace.id,
+        editingCampaignId
+          ? {
+              action: 'update_campaign',
+              campaign_id: editingCampaignId,
+              payload: {
+                name: name.trim(),
+                industry: industry.trim(),
+                location: location.trim(),
+                providers,
+              },
+            }
+          : {
+              action: 'create_campaign',
+              payload: {
+                name: name.trim(),
+                industry: industry.trim(),
+                location: location.trim(),
+                providers,
+                targeting: {},
+                status: 'draft',
+              },
+            },
+      )
       setName('')
       setIndustry('')
       setLocation('')
       setProviders(['OpenStreetMap / Overpass'])
+      setEditingCampaignId(null)
       setShowCreate(false)
       await loadCampaigns()
-      onNotice('Prospecting campaign saved in your isolated workspace.')
+      onNotice(editingCampaignId ? 'Prospecting campaign updated.' : 'Prospecting campaign saved in your isolated workspace.')
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Campaign could not be saved.')
     } finally {
@@ -544,7 +560,18 @@ function Prospecting({ workspace, onNotice }: {
         <h2>Prospecting</h2>
         <p className="muted">Build targeted company lists and bring reviewed opportunities into your CRM.</p>
       </div>
-      <button className="button primary" onClick={() => setShowCreate(value => !value)}>
+      <button className="button primary" onClick={() => {
+        if (showCreate && !editingCampaignId) {
+          setShowCreate(false)
+          return
+        }
+        setEditingCampaignId(null)
+        setName('')
+        setIndustry('')
+        setLocation('')
+        setProviders(['OpenStreetMap / Overpass'])
+        setShowCreate(true)
+      }}>
         <Plus size={17} /> New campaign
       </button>
     </div>
@@ -563,7 +590,7 @@ function Prospecting({ workspace, onNotice }: {
     {error && <div className="alert error">{error}</div>}
 
     {showCreate && <section className="panel prospecting-form-panel">
-      <div className="panel-head"><div><div className="eyebrow">CAMPAIGN SETUP</div><h3>Create a prospecting campaign</h3></div></div>
+      <div className="panel-head"><div><div className="eyebrow">CAMPAIGN SETUP</div><h3>{editingCampaignId ? 'Edit prospecting campaign' : 'Create a prospecting campaign'}</h3></div></div>
       <form className="form-stack prospecting-form" onSubmit={createCampaign}>
         <div className="two-fields">
           <label>Campaign name<input value={name} onChange={e => setName(e.target.value)} required minLength={2} maxLength={160} placeholder="Houston HVAC decision makers" /></label>
@@ -581,8 +608,8 @@ function Prospecting({ workspace, onNotice }: {
           </div>
         </div>
         <div className="prospecting-form-actions">
-          <button type="button" className="button secondary" onClick={() => setShowCreate(false)}>Cancel</button>
-          <button className="button primary" disabled={saving || providers.length === 0}>{saving ? <LoaderCircle className="spin" size={16} /> : <Plus size={16} />} Save campaign</button>
+          <button type="button" className="button secondary" onClick={() => { setShowCreate(false); setEditingCampaignId(null) }}>Cancel</button>
+          <button className="button primary" disabled={saving || providers.length === 0}>{saving ? <LoaderCircle className="spin" size={16} /> : <Plus size={16} />} {editingCampaignId ? 'Save changes' : 'Save campaign'}</button>
         </div>
       </form>
     </section>}
@@ -596,6 +623,15 @@ function Prospecting({ workspace, onNotice }: {
         <div className="campaign-provider-list">{campaign.providers.map(provider => <span key={provider}>{provider}</span>)}</div>
         <div className="campaign-card-foot"><span>Created {new Date(campaign.created_at).toLocaleDateString()}</span><span>{runningCampaignId === campaign.id ? 'Discovery running' : 'Workspace campaign'}</span></div>
         <div className="prospecting-form-actions">
+          <button className="button secondary" onClick={() => {
+            setEditingCampaignId(campaign.id)
+            setName(campaign.name)
+            setIndustry(campaign.industry)
+            setLocation(campaign.location)
+            setProviders(campaign.providers)
+            setShowCreate(true)
+            setError('')
+          }}>Edit</button>
           <button className="button secondary" onClick={() => void loadResults(campaign.id)}>View prospects</button>
           <button className="button primary" disabled={connectionState !== 'connected' || runningCampaignId !== null || campaign.status === 'archived'} onClick={() => void runCampaign(campaign)}>
             {runningCampaignId === campaign.id ? <LoaderCircle className="spin" size={15} /> : <Radar size={15} />} Run discovery
