@@ -1,7 +1,7 @@
 export type CsvRecordKind = 'company' | 'contact' | 'deal' | 'task'
 
 export function parseCsvRows(input: string): string[][] {
-  const source = input.replace(/^\\uFEFF/, '')
+  const source = input.replace(/^\uFEFF/, '')
   const rows: string[][] = []
   let row: string[] = []
   let cell = ''
@@ -40,12 +40,12 @@ export function parseCsvRows(input: string): string[][] {
       continue
     }
 
-    if (character === '\\n' || character === '\\r') {
+    if (character === '\n' || character === '\r') {
       row.push(cell)
       cell = ''
       if (row.some(value => value.trim() !== '')) rows.push(row)
       row = []
-      if (character === '\\r' && source[index + 1] === '\\n') index += 2
+      if (character === '\r' && source[index + 1] === '\n') index += 2
       else index += 1
       continue
     }
@@ -61,17 +61,17 @@ export function parseCsvRows(input: string): string[][] {
 }
 
 export function normalizeCsvHeader(header: string): string {
-  return header.trim().toLowerCase().replace(/^\\uFEFF/, '').replace(/[^a-z0-9]/g, '')
+  return header.trim().toLowerCase().replace(/^\uFEFF/, '').replace(/[^a-z0-9]/g, '')
 }
 
 export function normalizeDuplicateValue(value: unknown): string {
-  return String(value ?? '').trim().toLocaleLowerCase().replace(/\\s+/g, ' ')
+  return String(value ?? '').trim().toLocaleLowerCase().replace(/\s+/g, ' ')
 }
 
 export function parseCsvDate(value: string, dateOnly = false): string | null {
   const trimmed = value.trim()
   if (!trimmed) return null
-  const date = dateOnly && /^\\d{4}-\\d{2}-\\d{2}$/.test(trimmed)
+  const date = dateOnly && /^\d{4}-\d{2}-\d{2}$/.test(trimmed)
     ? new Date(`${trimmed}T00:00:00.000Z`)
     : new Date(trimmed)
   if (Number.isNaN(date.getTime())) throw new Error('Use a valid date or date/time value.')
@@ -263,7 +263,7 @@ export function buildCsvImportRows(
         requireLength(firstName, 'First name', 100)
         requireLength(lastName, 'Last name', 100)
         const email = field('email').toLowerCase()
-        if (email && !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) throw new Error('Enter a valid email address.')
+        if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('Enter a valid email address.')
         requireLength(email, 'Email', 320)
         const phone = field('phone')
         const title = field('title')
