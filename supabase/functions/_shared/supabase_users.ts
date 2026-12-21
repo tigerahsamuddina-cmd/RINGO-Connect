@@ -1,7 +1,6 @@
 export type AuthUserLike = {
   id?: unknown;
   email?: unknown;
-  [key: string]: unknown;
 };
 
 export type AuthUserPage = {
