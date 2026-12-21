@@ -4,7 +4,7 @@ import type { Session } from '@supabase/supabase-js'
 import {
   Activity, ArrowDownRight, ArrowUpRight, Bell, Building2, Check, CheckSquare,
   ChevronDown, CircleHelp, Clock3, ContactRound, Handshake, LayoutDashboard,
-  LoaderCircle, LogOut, Menu, Pencil, Plus, Search, Settings2, Sparkles, Trash2, Users, UsersRound, Radar,
+  Download, LoaderCircle, LogOut, Menu, Pencil, Plus, Search, Settings2, Sparkles, Trash2, Users, UsersRound, Radar,
   X,
 } from 'lucide-react'
 import { supabase } from './lib/supabase'
@@ -31,6 +31,16 @@ const navItems: { id: Section; label: string; icon: typeof LayoutDashboard }[] =
   { id: 'team', label: 'Team', icon: UsersRound },
   { id: 'settings', label: 'Settings', icon: Settings2 },
 ]
+
+function csvCell(value: unknown): string {
+  let text = value === null || value === undefined
+    ? ''
+    : typeof value === 'object'
+      ? JSON.stringify(value)
+      : String(value)
+  if (typeof value === 'string' && /^[\s]*[=+\-@]/.test(text)) text = `'${text}`
+  return `"${text.replace(/"/g, '""')}"`
+}
 
 function formatMoney(amount: number, currency = 'USD') {
   return new Intl.NumberFormat('en-US', { style: 'currency', currency, maximumFractionDigits: 0 }).format(amount || 0)
@@ -146,6 +156,7 @@ export default function App() {
   const [showForm, setShowForm] = useState<FormKind | null>(null)
   const [editingRecord, setEditingRecord] = useState<{ kind: FormKind; id: string; record: Record<string, unknown> } | null>(null)
   const [recordSaving, setRecordSaving] = useState(false)
+  const [exporting, setExporting] = useState(false)
   const [recordError, setRecordError] = useState('')
   const [query, setQuery] = useState('')
   const [mobileNav, setMobileNav] = useState(false)
@@ -326,6 +337,144 @@ export default function App() {
     await loadData()
   }
 
+  async function exportCurrentSectionCsv() {
+    if (!workspace || !['companies', 'contacts', 'deals', 'tasks'].includes(section)) return
+
+    const configs = {
+      companies: {
+        table: 'companies',
+        columns: [
+          { label: 'Record ID', key: 'id' },
+          { label: 'Company name', key: 'name' },
+          { label: 'Website', key: 'website' },
+          { label: 'Industry', key: 'industry' },
+          { label: 'Location', key: 'location' },
+          { label: 'Description', key: 'description' },
+          { label: 'Created at', key: 'created_at' },
+        ],
+        matches: (record: Record<string, unknown>, term: string) => `${record.name ?? ''} ${record.industry ?? ''}`.toLowerCase().includes(term),
+      },
+      contacts: {
+        table: 'contacts',
+        columns: [
+          { label: 'Record ID', key: 'id' },
+          { label: 'First name', key: 'first_name' },
+          { label: 'Last name', key: 'last_name' },
+          { label: 'Work email', key: 'email' },
+          { label: 'Phone', key: 'phone' },
+          { label: 'Job title', key: 'title' },
+          { label: 'Company ID', key: 'company_id' },
+          { label: 'Owner ID', key: 'owner_id' },
+          { label: 'Lifecycle stage', key: 'lifecycle_stage' },
+          { label: 'Notes', key: 'notes' },
+          { label: 'Created at', key: 'created_at' },
+        ],
+        matches: (record: Record<string, unknown>, term: string) => `${record.first_name ?? ''} ${record.last_name ?? ''} ${record.email ?? ''}`.toLowerCase().includes(term),
+      },
+      deals: {
+        table: 'deals',
+        columns: [
+          { label: 'Record ID', key: 'id' },
+          { label: 'Deal name', key: 'title' },
+          { label: 'Stage', key: 'stage' },
+          { label: 'Amount', key: 'amount' },
+          { label: 'Currency', key: 'currency' },
+          { label: 'Company ID', key: 'company_id' },
+          { label: 'Contact ID', key: 'contact_id' },
+          { label: 'Owner ID', key: 'owner_id' },
+          { label: 'Expected close date', key: 'expected_close_date' },
+          { label: 'Notes', key: 'notes' },
+          { label: 'Created at', key: 'created_at' },
+        ],
+        matches: (record: Record<string, unknown>, term: string) => `${record.title ?? ''} ${record.stage ?? ''}`.toLowerCase().includes(term),
+      },
+      tasks: {
+        table: 'tasks',
+        columns: [
+          { label: 'Record ID', key: 'id' },
+          { label: 'Task title', key: 'title' },
+          { label: 'Description', key: 'description' },
+          { label: 'Status', key: 'status' },
+          { label: 'Priority', key: 'priority' },
+          { label: 'Assigned to ID', key: 'assigned_to' },
+          { label: 'Related company ID', key: 'related_company_id' },
+          { label: 'Related contact ID', key: 'related_contact_id' },
+          { label: 'Related deal ID', key: 'related_deal_id' },
+          { label: 'Due at', key: 'due_at' },
+          { label: 'Created at', key: 'created_at' },
+        ],
+        matches: (record: Record<string, unknown>, term: string) => `${record.title ?? ''} ${record.status ?? ''}`.toLowerCase().includes(term),
+      },
+    } as const
+
+    const recordSection = section as keyof typeof configs
+    const config = configs[recordSection]
+    const searchTerm = query.trim().toLowerCase()
+    const pageSize = 500
+    const maximumRows = 20_000
+
+    setExporting(true)
+    try {
+      const records: Record<string, unknown>[] = []
+      let truncated = false
+
+      for (let offset = 0; offset < maximumRows; offset += pageSize) {
+        const limit = Math.min(pageSize, maximumRows - offset)
+        const { data, error } = await supabase
+          .from(config.table as any)
+          .select('*')
+          .eq('workspace_id', workspace.id)
+          .order('created_at', { ascending: true })
+          .range(offset, offset + limit - 1)
+
+        if (error) throw error
+        const page = (data || []) as Record<string, unknown>[]
+        records.push(...page)
+        if (page.length < limit) break
+
+        if (records.length >= maximumRows) {
+          const { data: extraRow, error: probeError } = await supabase
+            .from(config.table as any)
+            .select('id')
+            .eq('workspace_id', workspace.id)
+            .order('created_at', { ascending: true })
+            .range(maximumRows, maximumRows)
+          if (probeError) throw probeError
+          truncated = (extraRow || []).length > 0
+          break
+        }
+      }
+
+      const matchingRecords = records.filter(record => config.matches(record, searchTerm))
+      if (matchingRecords.length === 0) {
+        setNotice('No records match your current search. No CSV file was created.')
+        return
+      }
+
+      const header = config.columns.map(column => csvCell(column.label)).join(',')
+      const rows = matchingRecords.map(record =>
+        config.columns.map(column => csvCell(record[column.key])).join(','),
+      )
+      const csv = `\uFEFF${[header, ...rows].join('\r\n')}`
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
+      const objectUrl = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      const safeWorkspaceName = workspace.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+      link.href = objectUrl
+      link.download = `ringo-${safeWorkspaceName || 'workspace'}-${recordSection}-${new Date().toISOString().slice(0, 10)}.csv`
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000)
+
+      setNotice(`Exported ${matchingRecords.length.toLocaleString()} ${recordSection} record(s) to CSV.${truncated ? ' Export capped at 20,000 records.' : ''}`)
+    } catch (error) {
+      setNotice(error instanceof Error ? `CSV export failed: ${error.message}` : 'CSV export failed. Please try again.')
+    } finally {
+      setExporting(false)
+    }
+  }
+
   async function deleteRecord(kind: FormKind, record: EditableRecord) {
     if (!workspace) return
     const tableByKind: Record<FormKind, string> = {
@@ -408,7 +557,7 @@ export default function App() {
         {section === 'team' && <TeamPanel members={visibleMembers} loading={loading} workspaceName={workspace.name} />}
         {section === 'settings' && <WorkspaceSettings workspace={workspace} userEmail={session.user.email || ''} memberCount={members.length} />}
         {(['contacts', 'companies', 'deals', 'tasks'] as Section[]).includes(section) && <section className="data-section">
-          <div className="section-heading"><div><div className="eyebrow">YOUR WORKSPACE</div><h2>{currentTitle}</h2><p className="muted">Manage {currentTitle.toLowerCase()} for {workspace.name}.</p></div>{addKind && <button className="button primary" onClick={() => { setEditingRecord(null); setRecordError(''); setShowForm(addKind) }}><Plus size={17} /> Add {addKind}</button>}</div>
+          <div className="section-heading"><div><div className="eyebrow">YOUR WORKSPACE</div><h2>{currentTitle}</h2><p className="muted">Manage {currentTitle.toLowerCase()} for {workspace.name}. CSV export follows your workspace and current search.</p></div><div className="section-actions">{addKind && <><button className="button secondary" onClick={exportCurrentSectionCsv} disabled={loading || exporting} title="Export all matching records from this workspace"><Download size={16} /> {exporting ? 'Preparing CSV...' : 'Export CSV'}</button><button className="button primary" onClick={() => { setEditingRecord(null); setRecordError(''); setShowForm(addKind) }}><Plus size={17} /> Add {addKind}</button></>}</div></div>
           {loading ? <div className="empty-state"><LoaderCircle className="spin" /> Loading records...</div> : <DataTable
             section={section}
             contacts={visibleContacts}
