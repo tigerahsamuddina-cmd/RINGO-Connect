@@ -3,7 +3,7 @@ import type { Session } from '@supabase/supabase-js'
 import {
   ArrowDownRight, ArrowUpRight, Bell, Building2, Check, CheckSquare,
   ChevronDown, CircleHelp, Clock3, ContactRound, Handshake, LayoutDashboard,
-  LoaderCircle, LogOut, Menu, Plus, Search, Settings2, Sparkles, Users,
+  LoaderCircle, LogOut, Menu, Plus, Search, Settings2, Sparkles, Users, Radar,
   X,
 } from 'lucide-react'
 import { supabase } from './lib/supabase'
@@ -13,11 +13,12 @@ type Company = { id: string; name: string; website: string | null; industry: str
 type Contact = { id: string; first_name: string; last_name: string; email: string | null; title: string | null; company_id: string | null; lifecycle_stage: string }
 type Deal = { id: string; title: string; stage: string; amount: number; currency: string; company_id: string | null }
 type Task = { id: string; title: string; status: string; priority: string; due_at: string | null }
-type Section = 'overview' | 'contacts' | 'companies' | 'deals' | 'tasks'
+type Section = 'overview' | 'prospecting' | 'contacts' | 'companies' | 'deals' | 'tasks'
 type FormKind = 'contact' | 'company' | 'deal' | 'task'
 
 const navItems: { id: Section; label: string; icon: typeof LayoutDashboard }[] = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+  { id: 'prospecting', label: 'Prospecting', icon: Radar },
   { id: 'contacts', label: 'Contacts', icon: ContactRound },
   { id: 'companies', label: 'Companies', icon: Building2 },
   { id: 'deals', label: 'Deals', icon: Handshake },
@@ -248,6 +249,7 @@ export default function App() {
       {notice && <div className="notice"><span>{notice}</span><button onClick={() => setNotice('')}><X size={15} /></button></div>}
       <div className="content">
         {section === 'overview' && <Overview companies={companies} contacts={contacts} deals={deals} tasks={tasks} totalPipeline={totalPipeline} companyById={companyById} loading={loading} />}
+        {section === 'prospecting' && <Prospecting workspace={workspace} userId={session.user.id} onNotice={setNotice} />}
         {section !== 'overview' && <section className="data-section">
           <div className="section-heading"><div><div className="eyebrow">YOUR WORKSPACE</div><h2>{currentTitle}</h2><p className="muted">Manage {currentTitle.toLowerCase()} for {workspace.name}.</p></div>{addKind && <button className="button primary" onClick={() => setShowForm(addKind)}><Plus size={17} /> Add {addKind}</button>}</div>
           {loading ? <div className="empty-state"><LoaderCircle className="spin" /> Loading records...</div> : <DataTable section={section} contacts={visibleContacts} companies={visibleCompanies} deals={visibleDeals} tasks={visibleTasks} companyById={companyById} />}
@@ -301,4 +303,142 @@ function RecordModal({ kind, companies, onClose, onSubmit }: { kind: FormKind; c
       <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary"><Plus size={16} /> Save {kind}</button></div>
     </form>
   </section></div>
+}
+
+
+type ProspectingCampaign = {
+  id: string
+  name: string
+  industry: string
+  location: string
+  providers: string[]
+  status: string
+  created_at: string
+}
+
+const discoveryProviders = [
+  { name: 'Geoapify', detail: 'Local business discovery' },
+  { name: 'Foursquare Places', detail: 'Places and business listings' },
+  { name: 'OpenStreetMap / Overpass', detail: 'Open geographic business data' },
+  { name: 'Overture Maps', detail: 'Open company and place data' },
+]
+
+function Prospecting({ workspace, userId, onNotice }: {
+  workspace: Workspace
+  userId: string
+  onNotice: (message: string) => void
+}) {
+  const [campaigns, setCampaigns] = useState<ProspectingCampaign[]>([])
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [showCreate, setShowCreate] = useState(false)
+  const [name, setName] = useState('')
+  const [industry, setIndustry] = useState('')
+  const [location, setLocation] = useState('')
+  const [providers, setProviders] = useState<string[]>(['OpenStreetMap / Overpass'])
+  const [error, setError] = useState('')
+
+  const loadCampaigns = useCallback(async () => {
+    setLoading(true)
+    const { data, error: queryError } = await supabase
+      .from('prospecting_campaigns')
+      .select('id,name,industry,location,providers,status,created_at')
+      .eq('workspace_id', workspace.id)
+      .order('created_at', { ascending: false })
+    if (queryError) setError(queryError.message)
+    setCampaigns((data || []) as ProspectingCampaign[])
+    setLoading(false)
+  }, [workspace.id])
+
+  useEffect(() => { void loadCampaigns() }, [loadCampaigns])
+
+  function toggleProvider(provider: string) {
+    setProviders(current => current.includes(provider)
+      ? current.filter(item => item !== provider)
+      : current.length < 4 ? [...current, provider] : current)
+  }
+
+  async function createCampaign(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (providers.length === 0) { setError('Select at least one discovery provider.'); return }
+    setSaving(true)
+    setError('')
+    const { error: insertError } = await supabase.from('prospecting_campaigns').insert({
+      workspace_id: workspace.id,
+      created_by: userId,
+      name: name.trim(),
+      industry: industry.trim(),
+      location: location.trim(),
+      providers,
+      targeting: {},
+      status: 'ready',
+    })
+    setSaving(false)
+    if (insertError) { setError(insertError.message); return }
+    setName(''); setIndustry(''); setLocation('')
+    setProviders(['OpenStreetMap / Overpass'])
+    setShowCreate(false)
+    await loadCampaigns()
+    onNotice('Prospecting campaign saved. Live discovery will be enabled after the secure Scraper connection is complete.')
+  }
+
+  return <section className="prospecting-page">
+    <div className="section-heading prospecting-heading">
+      <div>
+        <div className="eyebrow">DISCOVER YOUR NEXT CUSTOMER</div>
+        <h2>Prospecting</h2>
+        <p className="muted">Build targeted company lists and bring qualified opportunities into your CRM.</p>
+      </div>
+      <button className="button primary" onClick={() => setShowCreate(value => !value)}>
+        <Plus size={17} /> New campaign
+      </button>
+    </div>
+
+    <div className="prospecting-status">
+      <div className="prospecting-status-icon"><Radar size={20} /></div>
+      <div className="prospecting-status-copy">
+        <strong>RINGO Scraper connection is being secured</strong>
+        <p>Your campaigns and provider selections are saved in this workspace. Live discovery is intentionally paused until workspace-level access is enforced by the Scraper service.</p>
+      </div>
+      <span className="integration-badge"><i /> Integration setup</span>
+    </div>
+
+    {error && <div className="alert error">{error}</div>}
+
+    {showCreate && <section className="panel prospecting-form-panel">
+      <div className="panel-head"><div><div className="eyebrow">CAMPAIGN SETUP</div><h3>Create a prospecting campaign</h3></div></div>
+      <form className="form-stack prospecting-form" onSubmit={createCampaign}>
+        <div className="two-fields">
+          <label>Campaign name<input value={name} onChange={e => setName(e.target.value)} required minLength={2} maxLength={160} placeholder="Houston HVAC decision makers" /></label>
+          <label>Industry<input value={industry} onChange={e => setIndustry(e.target.value)} required minLength={2} maxLength={100} placeholder="HVAC, roofing, SaaS..." /></label>
+        </div>
+        <label>Target location<input value={location} onChange={e => setLocation(e.target.value)} required minLength={2} maxLength={180} placeholder="Houston, Texas, United States" /></label>
+        <div className="provider-picker">
+          <div className="provider-picker-head"><div><strong>Discovery providers</strong><p>Choose which sources this campaign should use. Nothing runs automatically.</p></div><span>{providers.length} selected</span></div>
+          <div className="provider-grid">
+            {discoveryProviders.map(provider => <label className={providers.includes(provider.name) ? 'provider-option selected' : 'provider-option'} key={provider.name}>
+              <input type="checkbox" checked={providers.includes(provider.name)} onChange={() => toggleProvider(provider.name)} />
+              <span className="provider-check">{providers.includes(provider.name) ? <Check size={13} /> : null}</span>
+              <span className="provider-option-copy"><strong>{provider.name}</strong><small>{provider.detail}</small></span>
+            </label>)}
+          </div>
+        </div>
+        <div className="prospecting-form-actions">
+          <button type="button" className="button secondary" onClick={() => setShowCreate(false)}>Cancel</button>
+          <button className="button primary" disabled={saving || providers.length === 0}>{saving ? <LoaderCircle className="spin" size={16} /> : <Plus size={16} />} Save campaign</button>
+        </div>
+      </form>
+    </section>}
+
+    <div className="prospecting-list-head"><div><div className="eyebrow">YOUR WORKSPACE</div><h3>Campaigns</h3></div><span className="panel-count">{campaigns.length} total</span></div>
+    {loading ? <div className="empty-state"><LoaderCircle className="spin" /> Loading campaigns...</div> :
+      campaigns.length === 0 ? <div className="panel prospecting-empty"><div className="empty-icon"><Radar size={22} /></div><strong>No prospecting campaigns yet</strong><p>Create a campaign, choose your discovery providers, and save your targeting.</p><button className="button secondary" onClick={() => setShowCreate(true)}><Plus size={15} /> Create first campaign</button></div> :
+      <div className="prospecting-campaign-grid">{campaigns.map(campaign => <article className="panel prospecting-campaign-card" key={campaign.id}>
+        <div className="campaign-card-top"><span className="campaign-icon"><Radar size={17} /></span><span className="campaign-status">{campaign.status}</span></div>
+        <h3>{campaign.name}</h3><p className="campaign-industry">{campaign.industry} <span>·</span> {campaign.location}</p>
+        <div className="campaign-provider-list">{campaign.providers.map(provider => <span key={provider}>{provider}</span>)}</div>
+        <div className="campaign-card-foot"><span>Created {new Date(campaign.created_at).toLocaleDateString()}</span><span className="campaign-paused">Run unavailable</span></div>
+      </article>)}</div>
+    }
+  </section>
 }
