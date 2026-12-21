@@ -368,7 +368,7 @@ Deno.serve(async (request: Request) => {
   if (!UUID_RE.test(workspaceId)) {
     return json({ error: "A valid workspace_id is required." }, 400, headers);
   }
-  if (!["invite", "change_role", "remove"].includes(action)) {
+  if (action !== "invite" && action !== "change_role" && action !== "remove") {
     return json({ error: "The requested team operation is not supported." }, 400, headers);
   }
 
