@@ -4,10 +4,12 @@ import type { Session } from '@supabase/supabase-js'
 import {
   Activity, ArrowDownRight, ArrowUpRight, Bell, Building2, Check, CheckSquare,
   ChevronDown, CircleHelp, Clock3, ContactRound, Handshake, LayoutDashboard,
-  Download, LoaderCircle, LogOut, Menu, Pencil, Plus, Search, Settings2, Sparkles, Trash2, Users, UsersRound, Radar,
+  Download, FileSpreadsheet, LoaderCircle, LogOut, Menu, Pencil, Plus, Search, Settings2, Sparkles, Trash2, Upload, Users, UsersRound, Radar,
   X,
 } from 'lucide-react'
 import { supabase } from './lib/supabase'
+import { buildCsvImportRows, parseCsvRows } from './lib/csvImport'
+import type { CsvImportExisting, CsvImportRow } from './lib/csvImport'
 
 type Workspace = { id: string; name: string; slug: string; role: string }
 type Company = { id: string; name: string; website: string | null; industry: string | null; location: string | null; description?: string | null }
@@ -19,6 +21,7 @@ type WorkspaceMember = { user_id: string; full_name: string; email: string; role
 type ActivityItem = { id: string; activity_type: string; summary: string; created_at: string; actor_id: string | null; contact_id: string | null; company_id: string | null; deal_id: string | null }
 type Section = 'overview' | 'prospecting' | 'contacts' | 'companies' | 'deals' | 'tasks' | 'activities' | 'team' | 'settings'
 type FormKind = 'contact' | 'company' | 'deal' | 'task'
+type CsvImportPreview = { kind: FormKind; fileName: string; rows: CsvImportRow[] }
 
 const navItems: { id: Section; label: string; icon: typeof LayoutDashboard }[] = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
@@ -157,6 +160,10 @@ export default function App() {
   const [editingRecord, setEditingRecord] = useState<{ kind: FormKind; id: string; record: Record<string, unknown> } | null>(null)
   const [recordSaving, setRecordSaving] = useState(false)
   const [exporting, setExporting] = useState(false)
+  const [importKind, setImportKind] = useState<FormKind | null>(null)
+  const [importPreview, setImportPreview] = useState<CsvImportPreview | null>(null)
+  const [importBusy, setImportBusy] = useState(false)
+  const [importError, setImportError] = useState('')
   const [recordError, setRecordError] = useState('')
   const [query, setQuery] = useState('')
   const [mobileNav, setMobileNav] = useState(false)
@@ -335,6 +342,147 @@ export default function App() {
     setRecordError('')
     setNotice(editingRecord ? 'Record updated successfully.' : 'Record created successfully.')
     await loadData()
+  }
+
+  async function fetchAllWorkspaceRows(table: string, columns: string, workspaceId: string) {
+    const batchSize = 500
+    const maximumRows = 20_000
+    const records: Record<string, unknown>[] = []
+    for (let offset = 0; offset < maximumRows; offset += batchSize) {
+      const limit = Math.min(batchSize, maximumRows - offset)
+      const { data, error } = await supabase
+        .from(table as any)
+        .select(columns)
+        .eq('workspace_id', workspaceId)
+        .order('created_at', { ascending: true })
+        .range(offset, offset + limit - 1)
+      if (error) throw error
+      const page = (data || []) as Record<string, unknown>[]
+      records.push(...page)
+      if (page.length < limit) return records
+    }
+    const { data: extra, error } = await supabase
+      .from(table as any)
+      .select('id')
+      .eq('workspace_id', workspaceId)
+      .order('created_at', { ascending: true })
+      .range(maximumRows, maximumRows)
+    if (error) throw error
+    if ((extra || []).length > 0) throw new Error('This workspace has more than 20,000 records in a related table. Import has been stopped so duplicate checks remain reliable.')
+    return records
+  }
+
+  async function prepareCsvImport(kind: FormKind, file: File) {
+    if (!workspace || !session?.user) return
+    setImportBusy(true)
+    setImportError('')
+    setImportPreview(null)
+    try {
+      if (!file.name.toLowerCase().endsWith('.csv') && file.type !== 'text/csv') {
+        throw new Error('Please choose a CSV file.')
+      }
+      if (file.size > 10 * 1024 * 1024) throw new Error('CSV files must be 10 MB or smaller.')
+      const matrix = parseCsvRows(await file.text())
+      if (matrix.length < 2) throw new Error('The CSV must contain column headings and at least one data row.')
+      if (matrix.length > 20_001) throw new Error('A single import can contain up to 20,000 data rows.')
+      if (matrix[0].length > 60 || matrix.some(row => row.length > 60)) throw new Error('The CSV contains too many columns. A maximum of 60 columns is supported.')
+
+      const existing: CsvImportExisting = {
+        companies: [],
+        contacts: [],
+        deals: [],
+        tasks: [],
+        companyIds: new Set<string>(),
+        contactIds: new Set<string>(),
+        dealIds: new Set<string>(),
+        memberIds: new Set(members.map(member => member.user_id)),
+      }
+
+      if (kind === 'company') {
+        const rows = await fetchAllWorkspaceRows('companies', 'id,name', workspace.id)
+        existing.companies = rows as CsvImportExisting['companies']
+        existing.companyIds = new Set(rows.map(row => String(row.id)))
+      } else if (kind === 'contact') {
+        const [companyRows, contactRows] = await Promise.all([
+          fetchAllWorkspaceRows('companies', 'id,name', workspace.id),
+          fetchAllWorkspaceRows('contacts', 'id,first_name,last_name,email,company_id', workspace.id),
+        ])
+        existing.companyIds = new Set(companyRows.map(row => String(row.id)))
+        existing.contacts = contactRows as CsvImportExisting['contacts']
+      } else if (kind === 'deal') {
+        const [companyRows, contactRows, dealRows] = await Promise.all([
+          fetchAllWorkspaceRows('companies', 'id,name', workspace.id),
+          fetchAllWorkspaceRows('contacts', 'id,first_name,last_name,email,company_id', workspace.id),
+          fetchAllWorkspaceRows('deals', 'id,title,stage,amount,currency,company_id', workspace.id),
+        ])
+        existing.companyIds = new Set(companyRows.map(row => String(row.id)))
+        existing.contactIds = new Set(contactRows.map(row => String(row.id)))
+        existing.deals = dealRows as CsvImportExisting['deals']
+      } else {
+        const [companyRows, contactRows, dealRows, taskRows] = await Promise.all([
+          fetchAllWorkspaceRows('companies', 'id,name', workspace.id),
+          fetchAllWorkspaceRows('contacts', 'id,first_name,last_name,email,company_id', workspace.id),
+          fetchAllWorkspaceRows('deals', 'id,title,stage,amount,currency,company_id', workspace.id),
+          fetchAllWorkspaceRows('tasks', 'id,title,due_at,assigned_to', workspace.id),
+        ])
+        existing.companyIds = new Set(companyRows.map(row => String(row.id)))
+        existing.contactIds = new Set(contactRows.map(row => String(row.id)))
+        existing.dealIds = new Set(dealRows.map(row => String(row.id)))
+        existing.tasks = taskRows as CsvImportExisting['tasks']
+      }
+
+      const rows = buildCsvImportRows(kind, matrix, existing)
+      setImportPreview({ kind, fileName: file.name, rows })
+    } catch (error) {
+      setImportError(error instanceof Error ? error.message : 'Unable to read this CSV file.')
+    } finally {
+      setImportBusy(false)
+    }
+  }
+
+  async function confirmCsvImport() {
+    if (!workspace || !session?.user || !importPreview || !importKind) return
+    const rowsToImport = importPreview.rows.filter(row => row.status === 'ready' && row.payload)
+    if (rowsToImport.length === 0) {
+      setImportError('There are no valid new records to import.')
+      return
+    }
+    const tableByKind: Record<FormKind, string> = {
+      company: 'companies',
+      contact: 'contacts',
+      deal: 'deals',
+      task: 'tasks',
+    }
+    setImportBusy(true)
+    setImportError('')
+    let inserted = 0
+    try {
+      const batchSize = 200
+      for (let offset = 0; offset < rowsToImport.length; offset += batchSize) {
+        const batch = rowsToImport.slice(offset, offset + batchSize).map(row => ({
+          ...row.payload,
+          workspace_id: workspace.id,
+          created_by: session.user.id,
+        }))
+        const { error } = await supabase.from(tableByKind[importKind] as any).insert(batch as any)
+        if (error) throw error
+        inserted += batch.length
+      }
+      const kindLabel = importKind === 'company' ? 'companies' : importKind === 'contact' ? 'contacts' : importKind === 'deal' ? 'deals' : 'tasks'
+      const skipped = importPreview.rows.length - inserted
+      setNotice(`Imported ${inserted.toLocaleString()} ${kindLabel}.${skipped ? ` Skipped ${skipped.toLocaleString()} duplicate or invalid row(s).` : ''}`)
+      setImportKind(null)
+      setImportPreview(null)
+      setImportError('')
+      await loadData()
+    } catch (error) {
+      setImportPreview(null)
+      setImportError(inserted
+        ? `Imported ${inserted.toLocaleString()} row(s) before the next batch failed: ${error instanceof Error ? error.message : 'database error'}. Select the same file again; existing records will be detected and skipped.`
+        : error instanceof Error ? error.message : 'Import failed. Please review the file and try again.')
+    } finally {
+      setImportBusy(false)
+    }
   }
 
   async function exportCurrentSectionCsv() {
@@ -557,7 +705,7 @@ export default function App() {
         {section === 'team' && <TeamPanel members={visibleMembers} loading={loading} workspaceName={workspace.name} />}
         {section === 'settings' && <WorkspaceSettings workspace={workspace} userEmail={session.user.email || ''} memberCount={members.length} />}
         {(['contacts', 'companies', 'deals', 'tasks'] as Section[]).includes(section) && <section className="data-section">
-          <div className="section-heading"><div><div className="eyebrow">YOUR WORKSPACE</div><h2>{currentTitle}</h2><p className="muted">Manage {currentTitle.toLowerCase()} for {workspace.name}. CSV export follows your workspace and current search.</p></div><div className="section-actions">{addKind && <><button className="button secondary" onClick={exportCurrentSectionCsv} disabled={loading || exporting} title="Export all matching records from this workspace"><Download size={16} /> {exporting ? 'Preparing CSV...' : 'Export CSV'}</button><button className="button primary" onClick={() => { setEditingRecord(null); setRecordError(''); setShowForm(addKind) }}><Plus size={17} /> Add {addKind}</button></>}</div></div>
+          <div className="section-heading"><div><div className="eyebrow">YOUR WORKSPACE</div><h2>{currentTitle}</h2><p className="muted">Manage {currentTitle.toLowerCase()} for {workspace.name}. Import and export CSV files with workspace-level duplicate checks.</p></div><div className="section-actions">{addKind && <><button className="button secondary" onClick={() => { setImportKind(addKind); setImportPreview(null); setImportError('') }} disabled={loading || importBusy}><Upload size={16} /> Import CSV</button><button className="button secondary" onClick={exportCurrentSectionCsv} disabled={loading || exporting} title="Export all matching records from this workspace"><Download size={16} /> {exporting ? 'Preparing CSV...' : 'Export CSV'}</button><button className="button primary" onClick={() => { setEditingRecord(null); setRecordError(''); setShowForm(addKind) }}><Plus size={17} /> Add {addKind}</button></>}</div></div>
           {loading ? <div className="empty-state"><LoaderCircle className="spin" /> Loading records...</div> : <DataTable
             section={section}
             contacts={visibleContacts}
@@ -587,6 +735,16 @@ export default function App() {
       error={recordError}
       onClose={() => { setShowForm(null); setEditingRecord(null); setRecordError('') }}
       onSubmit={saveRecord}
+    />}
+    {importKind && <CsvImportModal
+      key={importKind}
+      kind={importKind}
+      preview={importPreview?.kind === importKind ? importPreview : null}
+      busy={importBusy}
+      error={importError}
+      onClose={() => { if (!importBusy) { setImportKind(null); setImportPreview(null); setImportError('') } }}
+      onAnalyze={file => prepareCsvImport(importKind, file)}
+      onImport={confirmCsvImport}
     />}
   </div>
 }
