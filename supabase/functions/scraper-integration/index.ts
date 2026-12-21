@@ -59,6 +59,80 @@ async function signWorkspaceToken(
   return `${signingInput}.${base64Url(signature)}`;
 }
 
+type ProxyBody = {
+  workspace_id?: unknown;
+  action?: unknown;
+  campaign_id?: unknown;
+  run_id?: unknown;
+  result_id?: unknown;
+  payload?: unknown;
+  limit?: unknown;
+  review_status?: unknown;
+};
+
+type ScraperCall = { method: string; path: string; body?: Record<string, unknown> };
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+function resolveScraperCall(body: ProxyBody): ScraperCall | null {
+  const action = typeof body.action === "string" ? body.action : "";
+  const campaignId = typeof body.campaign_id === "string" && UUID_RE.test(body.campaign_id)
+    ? body.campaign_id : "";
+  const runId = typeof body.run_id === "string" && UUID_RE.test(body.run_id)
+    ? body.run_id : "";
+  const resultId = typeof body.result_id === "string" && UUID_RE.test(body.result_id)
+    ? body.result_id : "";
+  const payload = isRecord(body.payload) ? body.payload : undefined;
+
+  switch (action) {
+    case "handshake":
+      return { method: "GET", path: "/api/integrations/connect/context" };
+    case "list_campaigns":
+      return { method: "GET", path: "/api/integrations/connect/campaigns" };
+    case "create_campaign":
+      return payload ? { method: "POST", path: "/api/integrations/connect/campaigns", body: payload } : null;
+    case "get_campaign":
+      return campaignId ? { method: "GET", path: `/api/integrations/connect/campaigns/${campaignId}` } : null;
+    case "update_campaign":
+      return campaignId && payload
+        ? { method: "PATCH", path: `/api/integrations/connect/campaigns/${campaignId}`, body: payload }
+        : null;
+    case "archive_campaign":
+      return campaignId ? { method: "DELETE", path: `/api/integrations/connect/campaigns/${campaignId}` } : null;
+    case "create_run":
+      return campaignId && payload
+        ? { method: "POST", path: `/api/integrations/connect/campaigns/${campaignId}/runs`, body: payload }
+        : null;
+    case "get_run":
+      return runId ? { method: "GET", path: `/api/integrations/connect/runs/${runId}` } : null;
+    case "cancel_run":
+      return runId ? { method: "POST", path: `/api/integrations/connect/runs/${runId}/cancel` } : null;
+    case "list_results": {
+      if (!campaignId) return null;
+      const query = new URLSearchParams();
+      const limit = Number(body.limit ?? 100);
+      if (!Number.isInteger(limit) || limit < 1 || limit > 500) return null;
+      query.set("limit", String(limit));
+      if (body.review_status !== undefined) {
+        if (!["pending", "approved", "rejected", "imported"].includes(String(body.review_status))) return null;
+        query.set("review_status", String(body.review_status));
+      }
+      return {
+        method: "GET",
+        path: `/api/integrations/connect/campaigns/${campaignId}/results?${query.toString()}`,
+      };
+    }
+    case "review_result":
+      return resultId && payload
+        ? { method: "PATCH", path: `/api/integrations/connect/results/${resultId}/review`, body: payload }
+        : null;
+    default:
+      return null;
+  }
+}
+
 Deno.serve(async (request: Request) => {
   const origin = request.headers.get("Origin") ?? "";
   const origins = allowedOrigins();
@@ -72,7 +146,7 @@ Deno.serve(async (request: Request) => {
     return new Response("ok", { headers });
   }
   if (request.method !== "POST") {
-    return json({ error: "Method not allowed." }, 405, { Allow: "POST, OPTIONS" });
+    return json({ error: "Method not allowed." }, 405, { ...headers, Allow: "POST, OPTIONS" });
   }
 
   const authorization = request.headers.get("Authorization") ?? "";
@@ -88,24 +162,36 @@ Deno.serve(async (request: Request) => {
     return json({ error: "The secure Scraper bridge is not configured yet." }, 503, headers);
   }
 
-  let body: { workspace_id?: unknown };
+  let body: ProxyBody;
   try {
-    body = await request.json();
+    const raw = await request.text();
+    if (raw.length > 32_000) return json({ error: "Request body is too large." }, 413, headers);
+    const parsed: unknown = JSON.parse(raw);
+    if (!isRecord(parsed)) return json({ error: "A JSON request object is required." }, 400, headers);
+    body = parsed as ProxyBody;
   } catch {
-    return json({ error: "A workspace_id is required." }, 400, headers);
+    return json({ error: "A valid JSON request is required." }, 400, headers);
   }
+
   const workspaceId = typeof body.workspace_id === "string" ? body.workspace_id : "";
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(workspaceId)) {
+  if (!UUID_RE.test(workspaceId)) {
     return json({ error: "A valid workspace_id is required." }, 400, headers);
+  }
+  const scraperCall = resolveScraperCall(body);
+  if (!scraperCall) {
+    return json({ error: "The requested Scraper operation is invalid or incomplete." }, 400, headers);
   }
 
   // Resolve the caller through Supabase Auth; never trust client-supplied user IDs or roles.
   const authResponse = await fetch(`${supabaseUrl}/auth/v1/user`, {
     headers: { apikey: publishableKey, Authorization: `Bearer ${bearer}` },
-  });
-  if (!authResponse.ok) return json({ error: "Your RINGO Connect session is invalid." }, 401, headers);
+    signal: AbortSignal.timeout(8_000),
+  }).catch(() => null);
+  if (!authResponse?.ok) return json({ error: "Your RINGO Connect session is invalid." }, 401, headers);
   const user = await authResponse.json();
-  if (typeof user.id !== "string") return json({ error: "Unable to resolve your account." }, 401, headers);
+  if (typeof user.id !== "string" || !UUID_RE.test(user.id)) {
+    return json({ error: "Unable to resolve your account." }, 401, headers);
+  }
 
   // Service-role access is confined to this function and used only after Auth validation.
   const membershipUrl = new URL(`${supabaseUrl}/rest/v1/workspace_members`);
@@ -115,8 +201,11 @@ Deno.serve(async (request: Request) => {
   membershipUrl.searchParams.set("limit", "1");
   const membershipResponse = await fetch(membershipUrl, {
     headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}` },
-  });
-  if (!membershipResponse.ok) return json({ error: "Workspace membership could not be verified." }, 503, headers);
+    signal: AbortSignal.timeout(8_000),
+  }).catch(() => null);
+  if (!membershipResponse?.ok) {
+    return json({ error: "Workspace membership could not be verified." }, 503, headers);
+  }
   const memberships = await membershipResponse.json();
   const role = Array.isArray(memberships) ? memberships[0]?.role : null;
   if (!["owner", "admin", "manager", "member"].includes(role)) {
@@ -135,35 +224,32 @@ Deno.serve(async (request: Request) => {
     jti: crypto.randomUUID(),
   });
 
-  // The signed token is used only server-to-server and is never returned to the browser.
+  // The short-lived signed token is only sent server-to-server; it is never returned to the browser.
   let scraperResponse: Response;
   try {
-    scraperResponse = await fetch(`${scraperUrl}/api/integrations/connect/context`, {
-      method: "GET",
-      headers: { Authorization: `Bearer ${token}` },
-      signal: AbortSignal.timeout(8_000),
+    scraperResponse = await fetch(`${scraperUrl}${scraperCall.path}`, {
+      method: scraperCall.method,
+      headers: {
+        Authorization: `Bearer ${token}`,
+        ...(scraperCall.body ? { "Content-Type": "application/json" } : {}),
+      },
+      ...(scraperCall.body ? { body: JSON.stringify(scraperCall.body) } : {}),
+      signal: AbortSignal.timeout(30_000),
     });
   } catch {
     return json({ error: "RINGO Scraper could not be reached." }, 502, headers);
   }
-  if (!scraperResponse.ok) {
-    return json({ error: "RINGO Scraper rejected the integration handshake." }, 502, headers);
-  }
 
-  const handshake = await scraperResponse.json();
-  if (
-    handshake.authenticated !== true ||
-    handshake.workspace_id !== workspaceId ||
-    handshake.user_id !== user.id ||
-    handshake.role !== role
-  ) {
-    return json({ error: "RINGO Scraper returned an invalid workspace context." }, 502, headers);
+  const responseText = await scraperResponse.text();
+  let responseBody: unknown;
+  try {
+    responseBody = responseText ? JSON.parse(responseText) : null;
+  } catch {
+    responseBody = { error: "RINGO Scraper returned an unreadable response." };
   }
-
-  return json({
-    connected: true,
-    workspace_id: workspaceId,
-    role,
-    token_expires_at: handshake.token_expires_at,
-  }, 200, headers);
+  return json(
+    responseBody ?? {},
+    scraperResponse.status,
+    { ...headers, ...(scraperResponse.headers.get("Allow") ? { Allow: scraperResponse.headers.get("Allow")! } : {}) },
+  );
 });
