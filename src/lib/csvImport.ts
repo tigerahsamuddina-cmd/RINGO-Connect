@@ -134,7 +134,7 @@ const aliases: Record<CsvRecordKind, Record<string, string[]>> = {
     description: ['description', 'details'],
     status: ['status', 'taskstatus'],
     priority: ['priority'],
-    assigned_to: ['assignedto', 'assigneeid', 'assigneduserid'],
+    assigned_to: ['assignedto', 'assignedtoid', 'assigneeid', 'assigneduserid'],
     related_company_id: ['relatedcompanyid', 'companyid'],
     related_contact_id: ['relatedcontactid', 'contactid'],
     related_deal_id: ['relateddealid', 'dealid'],
