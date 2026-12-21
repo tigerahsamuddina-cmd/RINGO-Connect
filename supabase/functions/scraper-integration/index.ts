@@ -1,6 +1,6 @@
 const encoder = new TextEncoder();
 
-const json = (body: unknown, status = 200, headers: HeadersInit = {}) =>
+const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), {
     status,
     headers: { "Content-Type": "application/json", ...corsHeaders(), ...headers },
