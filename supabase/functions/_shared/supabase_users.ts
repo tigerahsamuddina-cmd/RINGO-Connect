@@ -26,7 +26,12 @@ export async function findAuthUserAcrossPages(
   }
 
   for (let page = 1; ; page += 1) {
-    const result = await loadPage(page, perPage);
+    let result: AuthUserPage;
+    try {
+      result = await loadPage(page, perPage);
+    } catch {
+      return { user: null, failed: true };
+    }
     if (result.failed) return { user: null, failed: true };
 
     const match = result.users.find((candidate) =>
