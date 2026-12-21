@@ -407,7 +407,7 @@ Deno.serve(async (request: Request) => {
     workspace_id: workspaceId,
     role,
     iat: now,
-    exp: now + 60,
+    exp: now + 110,
     jti: crypto.randomUUID(),
   });
 
@@ -458,6 +458,9 @@ Deno.serve(async (request: Request) => {
     return json(imported.body, imported.status, headers);
   }
 
+  if (scraperResponse.status === 204) {
+    return new Response(null, { status: 204, headers });
+  }
   return json(
     responseBody ?? {},
     scraperResponse.status,
