@@ -1,42 +1,88 @@
 # RINGO Connect — Prospecting integration audit
 
 **Date:** 21 December 2026  
-**Repositories reviewed:** RINGO-Connect and RINGO-SCRAPER  
+**Repositories reviewed:** `RINGO-Connect` and `RINGO-SCRAPER`  
 **Internal CRM:** Read-only design reference; no changes made.
 
-## Findings
+## Architecture decision
 
-- The Scraper is a separate FastAPI service with its own user and session tables, cookie authentication, and CSRF protection.
-- Scraper campaign, discovery job, and lead models currently do not include a RINGO Connect workspace identifier.
-- Campaign endpoints list, create, update, retrieve, and run records using the standalone Scraper user session. They do not validate Connect workspace membership.
-- Discovery requests already accept an explicit provider list, with validation against supported provider names. Preserve this user-selected provider behavior.
-- Connect already has a separate Supabase project and workspace-aware CRM tables with RLS policies. The existing Connect schema should remain the source of truth for workspace identity and CRM records.
+RINGO Connect is a separate commercial product with its own Supabase project and workspace-aware CRM tables. RINGO Scraper remains a separate FastAPI service. The Connect browser never calls the Scraper API directly and never receives the Scraper integration token, shared signing secret, provider credentials, or Supabase service key.
 
-## Decision
+Connect uses a Supabase Edge Function as a server-side proxy. The function validates the caller through Supabase Auth, resolves current workspace membership, mints a short-lived HS256 workspace token, and calls only an explicit allowlist of Scraper integration actions.
 
-Do not connect the browser directly to the Scraper API and do not expose its session cookie or provider credentials to the browser. Do not allow live prospecting runs from Connect until the Scraper persistence and API enforce workspace ownership.
+## Implemented workspace boundary
 
-## Implementation sequence
+The Scraper legacy tables `campaigns`, `discovery_jobs`, and `leads` are internal single-workspace records without tenant keys. They are not used by Connect.
 
-1. Define a server-to-server contract using a dedicated integration identity and signed, short-lived workspace-scoped claims.
-2. Add workspace ownership to campaigns, jobs, results, and usage records, or isolate Connect-owned prospecting data in a dedicated service path.
-3. Validate workspace scope on every campaign, run, result, and import operation.
-4. Validate selected providers and enforce workspace plan/usage limits before a run.
-5. Add idempotent import into Connect companies and contacts.
-6. Add cross-tenant tests proving workspace A cannot read, update, run, or import workspace B records.
-7. Only then enable the Prospecting run action in the Connect UI.
+PR #4 in RINGO-SCRAPER adds separate workspace-owned tables:
+- `connect_campaigns`
+- `connect_runs`
+- `connect_results`
+- `connect_usage`
 
-## Verification status
+Every record carries a non-null `workspace_id`. Composite foreign keys tie runs and results to their parents within the same workspace. Connect routes scope reads and writes by the verified token workspace. The workspace ID is never accepted from an untrusted request field as an authorization source.
 
-- The four new Prospecting tables were confirmed present in the dedicated Connect database with RLS enabled.
-- Workspace membership policies were verified on campaign reads/writes, run/result reads, and owner/admin usage reads.
-- Composite foreign keys were verified for campaign/run ownership and imported CRM record ownership.
-- The exposed `public.create_workspace` function is now an invoker wrapper; the elevated implementation is in the private schema. The Supabase security advisor returned no remaining security lints.
-- The frontend build has not yet been executed in a local runtime. A GitHub Actions build workflow has been added to verify TypeScript and the Vite production build.
+The legacy Scraper routes, models, cookie sessions, and CSRF protections remain unchanged.
+
+## Implemented Connect prospecting API
+
+The signed-token integration now supports:
+- List, create, read, update, and archive campaigns.
+- Select a validated subset of Geoapify, Foursquare Places, OpenStreetMap / Overpass, and Overture Maps.
+- Create idempotent discovery runs from the campaign's saved provider selection.
+- Read run status and cancel a run.
+- List workspace-scoped company prospect results.
+- Approve or reject a prospect.
+- Retrieve an approved result and acknowledge import after Connect CRM records have been saved.
+
+The Connect-only discovery worker reuses the Scraper's provider clients and pure normalization/scoring helpers, but persists only to `connect_*` tables. It does not read/write legacy campaigns, jobs, or leads.
+
+## People enrichment and caches
+
+Person-level GetProspect enrichment is deliberately disabled for Connect. The legacy Scraper's people cache is cross-campaign and not workspace-scoped; Connect must not reuse it across customer tenants.
+
+Connect discovery currently produces company-level prospects. The import bridge creates the company in the Connect workspace and imports a decision-maker contact only if an approved result contains a valid email and usable name. Since tenant-safe people enrichment is not enabled yet, imported contact counts may be zero. A dedicated workspace-safe people provider/cache remains future work.
+
+The Connect worker also does not use the Scraper's legacy global website-enrichment, AI, or public-data cache pipeline at this stage.
+
+## CRM import safety
+
+The Edge Function:
+1. Revalidates the caller and workspace membership for every request.
+2. Restricts import to workspace owners, admins, and managers.
+3. Fetches the prospect from a workspace-scoped Scraper route.
+4. Requires the result to be approved.
+5. Searches for an existing company within the same Connect workspace before inserting.
+6. Searches for existing contacts by workspace and case-insensitive email before inserting.
+7. Calls the Scraper acknowledgement endpoint only after the CRM records are resolved.
+8. Handles a retry after a lost response by returning already-imported record IDs rather than intentionally duplicating records.
+
+The Scraper itself never writes customer CRM records into its legacy database.
+
+## Verification
+
+Latest CI status for the current feature heads:
+- RINGO Connect frontend TypeScript/Vite build: passed.
+- RINGO Connect Edge Function type check: passed.
+- RINGO Scraper backend tests: passed.
+- RINGO Scraper frontend lint and production build: passed.
+
+Scraper tests cover workspace A/B campaign isolation, run/result visibility, role restrictions, provider allowlisting, idempotent run creation, isolated discovery persistence, and approved import-acknowledgement replay handling.
+
+Additional pre-production tests still needed include concurrent import retries, cancellation races, cross-workspace archive/run/import attempts, provider failure accounting, rate/concurrency controls, and a staging end-to-end run through the Edge Function.
+
+## Production limitations and remaining gates
+
+- Discovery currently runs through FastAPI in-process background tasks. A durable queue/worker, bounded concurrency, and robust retry/recovery are required before production-scale use.
+- No Connect-specific person-enrichment provider/cache is active yet.
+- Subscription entitlements, provider usage limits, and billing enforcement are not yet implemented.
+- The existing Connect Supabase `prospecting_*` schema remains workspace-protected, but the current Prospecting UI talks to the Scraper-owned `connect_*` persistence through the Edge Function. Do not treat those two data stores as synchronized until a deliberate sync contract is implemented.
+- The Edge Function secrets `CONNECT_INTEGRATION_SECRET`, `SCRAPER_API_URL`, and `CONNECT_ALLOWED_ORIGINS` have not been configured.
+- The Edge Functions prefer Supabase's current `SUPABASE_PUBLISHABLE_KEYS` and `SUPABASE_SECRET_KEYS` environment values, with legacy JWT keys as a compatibility fallback. Opaque `sb_secret_*` keys are sent via `apikey` only; they must never be copied into `Authorization: Bearer`. The browser's signed-in user JWT remains the Authorization credential for user validation.
+- No Edge Function or Scraper service has been deployed for this integration. The feature branches and pull requests still require review and merge.
 
 ## Safety boundaries
 
-- The internal CRM repository, database, and deployment were not modified.
-- The current Scraper database, credentials, and deployment were not modified.
-- No production records or secrets were copied.
-- This audit is based on source inspection; the Scraper has not yet been modified or deployed for multi-tenancy.
+- The internal `Ringo-crm` repository, database, and deployment have not been modified.
+- No production Scraper records, credentials, or secrets have been copied.
+- No production deployment or secret configuration has been performed.
