@@ -167,3 +167,16 @@ td { color:#526174; border-top-color:rgba(148,163,184,.20); }
 .prospecting-empty p { margin:0 0 8px; color:#718096; font-size:11px; }
 @media(max-width:900px) { .prospecting-status { align-items:flex-start; flex-wrap:wrap; } .integration-badge { margin-left:57px; } }
 @media(max-width:640px) { .provider-grid,.prospecting-campaign-grid { grid-template-columns:1fr; } .prospecting-heading { align-items:flex-start; flex-direction:column; } .prospecting-status { padding:15px; } .integration-badge { margin-left:0; } .provider-picker-head { flex-direction:column; } }
+
+
+/* CRM record management */
+.record-actions{display:flex;align-items:center;gap:6px;white-space:nowrap}
+.record-action{height:29px;width:29px;display:inline-grid;place-items:center;border:1px solid var(--line);border-radius:7px;background:#22313b;color:#cbd6dc;cursor:pointer;transition:background .15s ease,border-color .15s ease,color .15s ease}
+.record-action:hover{background:#2d414d;border-color:rgba(197,230,165,.45);color:var(--lime)}
+.record-action.danger:hover{background:rgba(225,91,91,.12);border-color:rgba(225,91,91,.4);color:#ff9b9b}
+.record-action:focus-visible{outline:2px solid var(--lime);outline-offset:2px}
+.record-actions button:disabled{opacity:.5;cursor:not-allowed}
+.data-section .table-wrap td:last-child,.data-section .table-wrap th:last-child{width:1%;white-space:nowrap}
+.modal-form textarea{resize:vertical;min-height:76px}
+.modal-form button:disabled{opacity:.65;cursor:not-allowed}
+@media(max-width:720px){.record-actions{gap:4px}.record-action{height:27px;width:27px}}
