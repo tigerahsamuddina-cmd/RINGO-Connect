@@ -202,9 +202,16 @@ export function buildCsvImportRows(
   })
 
   const fieldAliases = aliases[kind]
-  const missing = Object.entries(fieldAliases)
-    .filter(([field]) => ['name', 'first_name', 'last_name', 'title'].includes(field))
-    .filter(([, variants]) => !variants.some(variant => headerIndexes.has(variant)))
+  const requiredFields: Record<CsvRecordKind, string[]> = {
+    company: ['name'],
+    contact: ['first_name', 'last_name'],
+    deal: ['title'],
+    task: ['title'],
+  }
+  const missing = requiredFields[kind].filter(field => {
+    const variants = fieldAliases[field] || [field]
+    return !variants.some(variant => headerIndexes.has(variant))
+  })
   if (missing.length > 0) {
     const label = kind === 'company' ? 'Company name' : kind === 'contact' ? 'First and last name' : kind === 'deal' ? 'Deal name' : 'Task title'
     throw new Error(`This file is missing a required column: ${label}.`)
