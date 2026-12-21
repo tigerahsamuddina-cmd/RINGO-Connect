@@ -30,7 +30,7 @@ Existing accounts are attached to the workspace directly by the authorized owner
 
 ## Supabase configuration
 
-The function uses Supabase's built-in `SUPABASE_URL`, publishable/anon key, and service-role/secret key variables. Configure:
+The function uses Supabase's built-in `SUPABASE_URL`, publishable/anon key, and service-role/secret key variables. It prefers the new `SUPABASE_PUBLISHABLE_KEYS` and `SUPABASE_SECRET_KEYS` values when present, then falls back to the legacy JWT-based variables for older projects. New `sb_secret_*` keys are sent in the `apikey` header only because they are opaque keys, not JWTs; the function keeps the signed-in user's access token in the `Authorization` header for caller authentication. Configure:
 
 - `CONNECT_ALLOWED_ORIGINS`: comma-separated exact RINGO Connect application origins. The code defaults to local development only; configure the actual Connect production origin explicitly.
 - `CONNECT_APP_URL`: optional application base URL; defaults to the first allowed origin.
