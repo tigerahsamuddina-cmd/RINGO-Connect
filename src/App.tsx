@@ -250,7 +250,7 @@ export default function App() {
       <div className="content">
         {section === 'overview' && <Overview companies={companies} contacts={contacts} deals={deals} tasks={tasks} totalPipeline={totalPipeline} companyById={companyById} loading={loading} />}
         {section === 'prospecting' && <Prospecting workspace={workspace} userId={session.user.id} onNotice={setNotice} />}
-        {section !== 'overview' && <section className="data-section">
+        {section !== 'overview' && section !== 'prospecting' && <section className="data-section">
           <div className="section-heading"><div><div className="eyebrow">YOUR WORKSPACE</div><h2>{currentTitle}</h2><p className="muted">Manage {currentTitle.toLowerCase()} for {workspace.name}.</p></div>{addKind && <button className="button primary" onClick={() => setShowForm(addKind)}><Plus size={17} /> Add {addKind}</button>}</div>
           {loading ? <div className="empty-state"><LoaderCircle className="spin" /> Loading records...</div> : <DataTable section={section} contacts={visibleContacts} companies={visibleCompanies} deals={visibleDeals} tasks={visibleTasks} companyById={companyById} />}
         </section>}
@@ -371,7 +371,7 @@ function Prospecting({ workspace, userId, onNotice }: {
       location: location.trim(),
       providers,
       targeting: {},
-      status: 'ready',
+      status: 'draft',
     })
     setSaving(false)
     if (insertError) { setError(insertError.message); return }
