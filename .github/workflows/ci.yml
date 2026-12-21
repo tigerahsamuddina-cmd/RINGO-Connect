@@ -2,7 +2,7 @@ name: RINGO Connect checks
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, feat/crm-matching-design]
   push:
     branches: [main, feat/crm-matching-design]
 
@@ -19,7 +19,18 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Set up Deno
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
       - name: Install dependencies
         run: npm install --no-audit --no-fund
       - name: Type-check and build
         run: npm run build
+      - name: Type-check Supabase Edge Functions
+        shell: bash
+        run: |
+          for file in supabase/functions/*/index.ts; do
+            [ -f "$file" ] || continue
+            deno check "$file"
+          done
