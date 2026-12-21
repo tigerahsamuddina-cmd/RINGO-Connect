@@ -5,8 +5,10 @@ const json = (body: unknown, status = 200, headers: Record<string, string> = {})
   });
 
 function allowedOrigins(): string[] {
+  // Do not assume the Scraper's app.ringooutbound.com host is the Connect app.
+  // Production origins must be explicitly configured before this function is deployed.
   return (Deno.env.get("CONNECT_ALLOWED_ORIGINS") ??
-    "https://app.ringooutbound.com,http://localhost:5173")
+    "http://localhost:5173")
     .split(",")
     .map((value) => value.trim())
     .filter(Boolean);
