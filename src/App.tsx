@@ -4,9 +4,9 @@ import type { Session } from '@supabase/supabase-js'
 import {
   Activity, ArrowDownRight, ArrowUpRight, Bell, Building2, Check, CheckSquare,
   ChevronDown, ChevronRight, CircleHelp, Clock3, ContactRound, Handshake, LayoutDashboard,
-  Download, FileSpreadsheet, LoaderCircle, LogOut, Menu, Moon, Pencil, PanelLeftClose,
-  PanelLeftOpen, Plus, Search, Settings2, Sparkles, Sun, Trash2, Upload, Users, UsersRound,
-  Radar, X,
+  Download, FileSpreadsheet, LoaderCircle, LogOut, Mail, Menu, Moon, Pencil, PanelLeftClose,
+  PanelLeftOpen, Plus, Search, Settings2, Shield, Sparkles, Sun, Trash2, Upload, UserPlus,
+  Users, UsersRound, Radar, X,
 } from 'lucide-react'
 import { supabase } from './lib/supabase'
 import { Command } from 'cmdk'
@@ -29,6 +29,7 @@ type Deal = { id: string; title: string; stage: string; amount: number; currency
 type Task = { id: string; title: string; status: string; priority: string; due_at: string | null; description?: string | null; assigned_to?: string | null; related_contact_id?: string | null; related_company_id?: string | null; related_deal_id?: string | null }
 type EditableRecord = Company | Contact | Deal | Task
 type WorkspaceMember = { user_id: string; full_name: string; email: string; role: string; joined_at: string }
+type AssignableRole = 'admin' | 'manager' | 'member'
 type ActivityItem = { id: string; activity_type: string; summary: string; created_at: string; actor_id: string | null; contact_id: string | null; company_id: string | null; deal_id: string | null }
 type Section = 'overview' | 'prospecting' | 'contacts' | 'companies' | 'deals' | 'tasks' | 'activities' | 'team' | 'settings'
 type FormKind = 'contact' | 'company' | 'deal' | 'task'
@@ -179,6 +180,50 @@ function WorkspaceSetup({ onCreated }: { onCreated: () => void }) {
   )
 }
 
+
+function InvitePasswordSetup({ onComplete }: { onComplete: () => void }) {
+  const [password, setPassword] = useState('')
+  const [confirmation, setConfirmation] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setError('')
+    if (password.length < 8) {
+      setError('Use at least 8 characters for your password.')
+      return
+    }
+    if (password !== confirmation) {
+      setError('The passwords do not match.')
+      return
+    }
+    setBusy(true)
+    const { error: updateError } = await supabase.auth.updateUser({ password })
+    setBusy(false)
+    if (updateError) {
+      setError(updateError.message)
+      return
+    }
+    onComplete()
+  }
+
+  return <main className="setup-shell">
+    <section className="setup-card">
+      <div className="brand-lockup"><div className="brand-mark">R</div><span>RINGO <b>CONNECT</b></span></div>
+      <div className="eyebrow">INVITATION ACCEPTED</div>
+      <h1>Set your password</h1>
+      <p className="muted">Finish setting up your account to access your workspace.</p>
+      {error && <div className="alert error">{error}</div>}
+      <form className="form-stack" onSubmit={submit}>
+        <label>New password<input type="password" value={password} onChange={event => setPassword(event.target.value)} minLength={8} required autoComplete="new-password" autoFocus placeholder="At least 8 characters" /></label>
+        <label>Confirm password<input type="password" value={confirmation} onChange={event => setConfirmation(event.target.value)} minLength={8} required autoComplete="new-password" placeholder="Re-enter your password" /></label>
+        <button className="button primary full" disabled={busy}>{busy ? <LoaderCircle className="spin" size={17} /> : null} Save password <span>→</span></button>
+      </form>
+    </section>
+  </main>
+}
+
 export default function App() {
   const [session, setSession] = useState<Session | null>(null)
   const [authLoading, setAuthLoading] = useState(true)
@@ -211,6 +256,8 @@ export default function App() {
   })
   const [commandOpen, setCommandOpen] = useState(false)
   const [notice, setNotice] = useState('')
+  const [teamBusy, setTeamBusy] = useState(false)
+  const [inviteSetup, setInviteSetup] = useState(() => new URLSearchParams(window.location.search).get('invite') === '1')
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => { setSession(data.session); setAuthLoading(false) })
@@ -311,6 +358,27 @@ export default function App() {
   const visibleMembers = members.filter(member => (member.full_name + ' ' + member.email + ' ' + member.role).toLowerCase().includes(query.toLowerCase()))
 
   async function afterWorkspaceCreated() { await loadWorkspaces() }
+
+  async function manageTeam(action: 'invite' | 'change_role' | 'remove', payload: Record<string, unknown>) {
+    if (!workspace) throw new Error('Select a workspace before managing its team.')
+    setTeamBusy(true)
+    setNotice('')
+    try {
+      const { data, error } = await supabase.functions.invoke<{ message?: string; error?: string }>('workspace-team', {
+        body: { workspace_id: workspace.id, action, ...payload },
+      })
+      if (error) throw new Error(error.message || 'The team management request failed.')
+      if (data?.error) throw new Error(data.error)
+      await loadData()
+      setNotice(data?.message || 'Workspace team updated.')
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : 'The team management request failed.'
+      setNotice(message)
+      throw new Error(message)
+    } finally {
+      setTeamBusy(false)
+    }
+  }
 
   async function saveRecord(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -730,6 +798,10 @@ export default function App() {
   }
 
   if (authLoading) return <div className="screen-loader"><LoaderCircle className="spin" /></div>
+  if (inviteSetup && session) return <InvitePasswordSetup onComplete={() => {
+    window.history.replaceState({}, '', window.location.pathname)
+    setInviteSetup(false)
+  }} />
   if (!session) return <AuthScreen />
   if (!workspace && workspaces.length === 0) return <WorkspaceSetup onCreated={afterWorkspaceCreated} />
   if (!workspace) return <div className="screen-loader"><LoaderCircle className="spin" /></div>
@@ -852,7 +924,18 @@ export default function App() {
         />}
         {section === 'prospecting' && <Prospecting workspace={workspace} onNotice={setNotice} />}
         {section === 'activities' && <ActivityFeed activities={visibleActivities} memberById={memberById} companyById={companyById} contactById={contactById} loading={loading} workspaceName={workspace.name} />}
-        {section === 'team' && <TeamPanel members={visibleMembers} loading={loading} workspaceName={workspace.name} />}
+        {section === 'team' && <TeamPanel
+          members={visibleMembers}
+          loading={loading}
+          workspaceName={workspace.name}
+          canManage={['owner', 'admin'].includes(workspace.role)}
+          actorRole={workspace.role}
+          currentUserId={session.user.id}
+          busy={teamBusy}
+          onInvite={input => manageTeam('invite', input)}
+          onChangeRole={(userId, role) => manageTeam('change_role', { user_id: userId, role })}
+          onRemove={userId => manageTeam('remove', { user_id: userId })}
+        />}
         {section === 'settings' && <WorkspaceSettings workspace={workspace} userEmail={session.user.email || ''} memberCount={members.length} />}
         {(['contacts', 'companies', 'deals', 'tasks'] as Section[]).includes(section) && <section className="data-section">
           <div className="section-heading ns-page-heading">
@@ -1278,23 +1361,112 @@ function ActivityFeed({ activities, memberById, companyById, contactById, loadin
   </section>
 }
 
-function TeamPanel({ members, loading, workspaceName }: {
+function TeamPanel({ members, loading, workspaceName, canManage, actorRole, currentUserId, busy, onInvite, onChangeRole, onRemove }: {
   members: WorkspaceMember[]
   loading: boolean
   workspaceName: string
+  canManage: boolean
+  actorRole: string
+  currentUserId: string
+  busy: boolean
+  onInvite: (input: { email: string; full_name: string; role: AssignableRole }) => Promise<void>
+  onChangeRole: (userId: string, role: AssignableRole) => Promise<void>
+  onRemove: (userId: string) => Promise<void>
 }) {
-  return <section className="data-section">
-    <div className="section-heading"><div><div className="eyebrow">PEOPLE & PERMISSIONS</div><h2>Team</h2><p className="muted">Workspace members and their access in {workspaceName}.</p></div><span className="panel-count">{members.length} members</span></div>
-    {loading ? <div className="empty-state"><LoaderCircle className="spin" /> Loading team...</div> :
-      <div className="table-wrap"><table><thead><tr><th>MEMBER</th><th>EMAIL</th><th>ROLE</th><th>JOINED</th></tr></thead><tbody>
-        {members.map(member => <tr key={member.user_id}>
-          <td><strong>{member.full_name}</strong></td>
-          <td>{member.email || '—'}</td>
-          <td><span className="status-pill">{member.role}</span></td>
-          <td>{new Date(member.joined_at).toLocaleDateString()}</td>
-        </tr>)}
-      </tbody></table>{members.length === 0 && <EmptyTable label="No workspace members" detail="Create or join a workspace to see its team." />}</div>
+  const [inviteOpen, setInviteOpen] = useState(false)
+  const [inviteEmail, setInviteEmail] = useState('')
+  const [inviteName, setInviteName] = useState('')
+  const [inviteRole, setInviteRole] = useState<AssignableRole>('member')
+  const [editingUserId, setEditingUserId] = useState<string | null>(null)
+  const [editRole, setEditRole] = useState<AssignableRole>('member')
+  const [actionError, setActionError] = useState('')
+  const roleOptions: AssignableRole[] = actorRole === 'owner' ? ['admin', 'manager', 'member'] : ['manager', 'member']
+
+  async function submitInvite(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setActionError('')
+    try {
+      await onInvite({ email: inviteEmail.trim().toLowerCase(), full_name: inviteName.trim(), role: inviteRole })
+      setInviteOpen(false)
+      setInviteEmail('')
+      setInviteName('')
+      setInviteRole('member')
+    } catch (cause) {
+      setActionError(cause instanceof Error ? cause.message : 'The invitation could not be sent.')
     }
+  }
+
+  async function saveRole(member: WorkspaceMember) {
+    setActionError('')
+    try {
+      await onChangeRole(member.user_id, editRole)
+      setEditingUserId(null)
+    } catch (cause) {
+      setActionError(cause instanceof Error ? cause.message : 'The role could not be updated.')
+    }
+  }
+
+  async function removeMember(member: WorkspaceMember) {
+    const label = member.email || member.full_name
+    if (!window.confirm(`Remove ${label} from ${workspaceName}? They will immediately lose access to this workspace.`)) return
+    setActionError('')
+    try {
+      await onRemove(member.user_id)
+      if (editingUserId === member.user_id) setEditingUserId(null)
+    } catch (cause) {
+      setActionError(cause instanceof Error ? cause.message : 'The member could not be removed.')
+    }
+  }
+
+  return <section className="data-section team-section">
+    <div className="section-heading">
+      <div><div className="eyebrow">PEOPLE & PERMISSIONS</div><h2>Team</h2><p className="muted">Manage who can access {workspaceName} and what they can do.</p></div>
+      <div className="team-head-actions"><span className="panel-count">{members.length} members</span>{canManage && <button className="button primary" onClick={() => { setActionError(''); setInviteOpen(true) }}><UserPlus size={16} /> Invite teammate</button>}</div>
+    </div>
+    {!canManage && <div className="team-permission-note"><Shield size={15} /> Only workspace owners and admins can invite people or change team access.</div>}
+    {actionError && <div className="alert error team-alert">{actionError}</div>}
+    {loading ? <div className="empty-state"><LoaderCircle className="spin" /> Loading team...</div> :
+      <div className="table-wrap team-table"><table><thead><tr><th>MEMBER</th><th>EMAIL</th><th>ROLE</th><th>JOINED</th><th>ACTIONS</th></tr></thead><tbody>
+        {members.map(member => {
+          const canEditMember = canManage && member.role !== 'owner' && member.user_id !== currentUserId && (actorRole === 'owner' || member.role !== 'admin')
+          const isEditing = editingUserId === member.user_id
+          return <tr key={member.user_id}>
+            <td><div className="team-member-name"><span className="team-avatar">{(member.full_name || member.email || 'U').slice(0, 1).toUpperCase()}</span><strong>{member.full_name}{member.user_id === currentUserId ? <small className="team-you">YOU</small> : null}</strong></div></td>
+            <td>{member.email || '—'}</td>
+            <td><span className={`team-role-pill ${member.role}`}>{member.role}</span></td>
+            <td>{new Date(member.joined_at).toLocaleDateString()}</td>
+            <td>
+              {canEditMember ? isEditing ?
+                <div className="team-row-edit">
+                  <select aria-label={`New role for ${member.full_name}`} value={editRole} onChange={event => setEditRole(event.target.value as AssignableRole)} disabled={busy}>
+                    {roleOptions.map(option => <option key={option} value={option}>{option[0].toUpperCase() + option.slice(1)}</option>)}
+                  </select>
+                  <button className="team-icon-button confirm" aria-label="Save role" title="Save role" disabled={busy} onClick={() => saveRole(member)}><Check size={15} /></button>
+                  <button className="team-icon-button" aria-label="Cancel role change" title="Cancel" disabled={busy} onClick={() => setEditingUserId(null)}><X size={15} /></button>
+                </div>
+                : <div className="team-row-actions">
+                  <button className="team-icon-button" aria-label={`Edit ${member.full_name} access`} title="Edit access" disabled={busy} onClick={() => { setEditRole(member.role as AssignableRole); setEditingUserId(member.user_id); setActionError('') }}><Pencil size={14} /></button>
+                  <button className="team-icon-button danger" aria-label={`Remove ${member.full_name}`} title="Remove member" disabled={busy} onClick={() => removeMember(member)}><Trash2 size={14} /></button>
+                </div>
+                : <span className="team-protected">{member.role === 'owner' ? 'Workspace owner' : member.user_id === currentUserId ? 'You' : '—'}</span>}
+            </td>
+          </tr>
+        })}
+      </tbody></table>{members.length === 0 && <EmptyTable label="No workspace members" detail="Invite a teammate to start building your shared workspace." />}</div>
+    }
+    {inviteOpen && <div className="modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget && !busy) setInviteOpen(false) }}>
+      <section className="modal-card team-invite-modal">
+        <div className="modal-head"><div><div className="eyebrow">WORKSPACE ACCESS</div><h2>Invite a teammate</h2></div><button className="icon-button" onClick={() => setInviteOpen(false)} disabled={busy} aria-label="Close invitation"><X size={18} /></button></div>
+        {actionError && <div className="alert error">{actionError}</div>}
+        <form className="form-stack" onSubmit={submitInvite}>
+          <label>Full name<input value={inviteName} onChange={event => setInviteName(event.target.value)} maxLength={120} placeholder="Alex Morgan" /></label>
+          <label>Work email<input type="email" value={inviteEmail} onChange={event => setInviteEmail(event.target.value)} required autoFocus maxLength={320} placeholder="alex@company.com" /></label>
+          <label>Workspace role<select value={inviteRole} onChange={event => setInviteRole(event.target.value as AssignableRole)}>{roleOptions.map(option => <option key={option} value={option}>{option[0].toUpperCase() + option.slice(1)}</option>)}</select></label>
+          <p className="team-invite-help">{inviteRole === 'admin' ? 'Admins can manage team access and workspace records. Only owners can grant admin access.' : inviteRole === 'manager' ? 'Managers can work with CRM records and prospecting, but cannot manage team access.' : 'Members can access workspace records without team-management permissions.'}</p>
+          <div className="modal-actions"><button type="button" className="button secondary" onClick={() => setInviteOpen(false)} disabled={busy}>Cancel</button><button className="button primary" disabled={busy || !inviteEmail.trim()}>{busy ? <LoaderCircle className="spin" size={16} /> : <Mail size={16} />} Send invitation</button></div>
+        </form>
+      </section>
+    </div>}
   </section>
 }
 
@@ -1307,7 +1479,7 @@ function WorkspaceSettings({ workspace, userEmail, memberCount }: {
     <div className="section-heading"><div><div className="eyebrow">WORKSPACE PREFERENCES</div><h2>Settings</h2><p className="muted">Your workspace and account information.</p></div></div>
     <div className="settings-grid">
       <section className="panel settings-card"><div className="eyebrow">WORKSPACE PROFILE</div><h3>{workspace.name}</h3><div className="settings-row"><span>Workspace slug</span><strong>{workspace.slug}</strong></div><div className="settings-row"><span>Your role</span><span className="status-pill">{workspace.role}</span></div><div className="settings-row"><span>Team members</span><strong>{memberCount}</strong></div></section>
-      <section className="panel settings-card"><div className="eyebrow">YOUR ACCOUNT</div><h3>Signed-in account</h3><div className="settings-row"><span>Email</span><strong>{userEmail || '—'}</strong></div><div className="settings-row"><span>Workspace data</span><strong>Isolated by workspace</strong></div><p className="muted settings-note">Changes to membership, billing, and workspace identity will be managed here in a later release.</p></section>
+      <section className="panel settings-card"><div className="eyebrow">YOUR ACCOUNT</div><h3>Signed-in account</h3><div className="settings-row"><span>Email</span><strong>{userEmail || '—'}</strong></div><div className="settings-row"><span>Workspace data</span><strong>Isolated by workspace</strong></div><p className="muted settings-note">Workspace owners and admins can invite teammates and manage their access from the Team section.</p></section>
     </div>
   </section>
 }
