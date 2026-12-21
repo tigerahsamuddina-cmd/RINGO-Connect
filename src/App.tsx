@@ -146,6 +146,7 @@ export default function App() {
   const [showForm, setShowForm] = useState<FormKind | null>(null)
   const [editingRecord, setEditingRecord] = useState<{ kind: FormKind; id: string; record: Record<string, unknown> } | null>(null)
   const [recordSaving, setRecordSaving] = useState(false)
+  const [recordError, setRecordError] = useState('')
   const [query, setQuery] = useState('')
   const [mobileNav, setMobileNav] = useState(false)
   const [notice, setNotice] = useState('')
@@ -232,6 +233,7 @@ export default function App() {
     event.preventDefault()
     if (!workspace || !session?.user || !showForm) return
     setRecordSaving(true)
+    setRecordError('')
     const form = new FormData(event.currentTarget)
     const value = (key: string) => String(form.get(key) ?? '').trim()
     const optional = (key: string) => value(key) || null
@@ -295,23 +297,24 @@ export default function App() {
         .maybeSingle()
       setRecordSaving(false)
       if (error) {
-        setNotice(error.message)
+        setRecordError(error.message)
         return
       }
       if (!data) {
-        setNotice('This record could not be found in the selected workspace. Refresh and try again.')
+        setRecordError('This record could not be found in the selected workspace. Refresh and try again.')
         return
       }
     } else {
       const { error } = await query.insert({ ...payload, workspace_id: workspace.id, created_by: session.user.id } as any)
       setRecordSaving(false)
       if (error) {
-        setNotice(error.message)
+        setRecordError(error.message)
         return
       }
     }
     setShowForm(null)
     setEditingRecord(null)
+    setRecordError('')
     setNotice(editingRecord ? 'Record updated successfully.' : 'Record created successfully.')
     await loadData()
   }
@@ -349,6 +352,7 @@ export default function App() {
   }
 
   function editRecord(kind: FormKind, record: EditableRecord) {
+    setRecordError('')
     setEditingRecord({
       kind,
       id: record.id,
@@ -397,7 +401,7 @@ export default function App() {
         {section === 'team' && <TeamPanel members={visibleMembers} loading={loading} workspaceName={workspace.name} />}
         {section === 'settings' && <WorkspaceSettings workspace={workspace} userEmail={session.user.email || ''} memberCount={members.length} />}
         {(['contacts', 'companies', 'deals', 'tasks'] as Section[]).includes(section) && <section className="data-section">
-          <div className="section-heading"><div><div className="eyebrow">YOUR WORKSPACE</div><h2>{currentTitle}</h2><p className="muted">Manage {currentTitle.toLowerCase()} for {workspace.name}.</p></div>{addKind && <button className="button primary" onClick={() => { setEditingRecord(null); setShowForm(addKind) }}><Plus size={17} /> Add {addKind}</button>}</div>
+          <div className="section-heading"><div><div className="eyebrow">YOUR WORKSPACE</div><h2>{currentTitle}</h2><p className="muted">Manage {currentTitle.toLowerCase()} for {workspace.name}.</p></div>{addKind && <button className="button primary" onClick={() => { setEditingRecord(null); setRecordError(''); setShowForm(addKind) }}><Plus size={17} /> Add {addKind}</button>}</div>
           {loading ? <div className="empty-state"><LoaderCircle className="spin" /> Loading records...</div> : <DataTable
             section={section}
             contacts={visibleContacts}
@@ -419,7 +423,8 @@ export default function App() {
       contacts={contacts}
       record={editingRecord?.kind === showForm ? editingRecord.record : null}
       saving={recordSaving}
-      onClose={() => { setShowForm(null); setEditingRecord(null) }}
+      error={recordError}
+      onClose={() => { setShowForm(null); setEditingRecord(null); setRecordError('') }}
       onSubmit={saveRecord}
     />}
   </div>
@@ -540,6 +545,7 @@ function RecordModal({ kind, companies, contacts, record, saving, onClose, onSub
   contacts: Contact[]
   record: Record<string, unknown> | null
   saving: boolean
+  error: string
   onClose: () => void
   onSubmit: (event: FormEvent<HTMLFormElement>) => void
 }) {
@@ -551,6 +557,7 @@ function RecordModal({ kind, companies, contacts, record, saving, onClose, onSub
   }
   return <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget && !saving) onClose() }}><section className="modal-card"><div className="modal-head"><div><div className="eyebrow">WORKSPACE RECORD</div><h2>{title}</h2></div><button className="icon-button" onClick={onClose} disabled={saving} aria-label="Close form"><X size={18} /></button></div>
     <form className="form-stack modal-form" onSubmit={onSubmit}>
+      {error && <div className="alert error">{error}</div>}
       {kind === 'company' && <>
         <label>Company name<input name="name" required autoFocus maxLength={180} defaultValue={field('name')} placeholder="Company name" /></label>
         <label>Website<input name="website" type="url" defaultValue={field('website')} placeholder="https://company.com" /></label>
