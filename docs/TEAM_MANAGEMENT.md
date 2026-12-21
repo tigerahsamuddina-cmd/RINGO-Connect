@@ -9,7 +9,7 @@ The `workspace-team` Supabase Edge Function is the only write path for workspace
 - Change a member's role.
 - Remove a member from the selected workspace.
 
-The function validates the signed-in user with Supabase Auth and resolves that user's actual role from `workspace_members`. Workspace IDs, target user IDs, and roles sent by the browser are treated as untrusted input.
+The function validates the signed-in user with Supabase Auth and resolves that user's actual role from `workspace_members`. Existing Auth accounts are located with the documented paginated Admin user-list API and an exact case-insensitive email comparison; it does not rely on an undocumented server-side email filter. Workspace IDs, target user IDs, and roles sent by the browser are treated as untrusted input.
 
 ## Role rules
 
