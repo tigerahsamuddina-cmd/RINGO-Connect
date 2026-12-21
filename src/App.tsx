@@ -1,0 +1,304 @@
+import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react'
+import type { Session } from '@supabase/supabase-js'
+import {
+  ArrowDownRight, ArrowUpRight, Bell, Building2, Check, CheckSquare,
+  ChevronDown, CircleHelp, Clock3, ContactRound, Handshake, LayoutDashboard,
+  LoaderCircle, LogOut, Menu, Plus, Search, Settings2, Sparkles, Users,
+  X,
+} from 'lucide-react'
+import { supabase } from './lib/supabase'
+
+type Workspace = { id: string; name: string; slug: string; role: string }
+type Company = { id: string; name: string; website: string | null; industry: string | null; location: string | null }
+type Contact = { id: string; first_name: string; last_name: string; email: string | null; title: string | null; company_id: string | null; lifecycle_stage: string }
+type Deal = { id: string; title: string; stage: string; amount: number; currency: string; company_id: string | null }
+type Task = { id: string; title: string; status: string; priority: string; due_at: string | null }
+type Section = 'overview' | 'contacts' | 'companies' | 'deals' | 'tasks'
+type FormKind = 'contact' | 'company' | 'deal' | 'task'
+
+const navItems: { id: Section; label: string; icon: typeof LayoutDashboard }[] = [
+  { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+  { id: 'contacts', label: 'Contacts', icon: ContactRound },
+  { id: 'companies', label: 'Companies', icon: Building2 },
+  { id: 'deals', label: 'Deals', icon: Handshake },
+  { id: 'tasks', label: 'Tasks', icon: CheckSquare },
+]
+
+function formatMoney(amount: number, currency = 'USD') {
+  return new Intl.NumberFormat('en-US', { style: 'currency', currency, maximumFractionDigits: 0 }).format(amount || 0)
+}
+
+function AuthScreen() {
+  const [mode, setMode] = useState<'signin' | 'signup'>('signin')
+  const [name, setName] = useState('')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState('')
+  const [error, setError] = useState('')
+
+  async function submit(event: FormEvent) {
+    event.preventDefault()
+    setBusy(true); setError(''); setMessage('')
+    try {
+      if (mode === 'signup') {
+        const { data, error: signUpError } = await supabase.auth.signUp({
+          email: email.trim(),
+          password,
+          options: { data: { full_name: name.trim() } },
+        })
+        if (signUpError) throw signUpError
+        if (!data.session) {
+          setMessage('Check your email to confirm your account, then sign in to continue.')
+        } else {
+          setMessage('Your account is ready. Next, create your workspace.')
+        }
+      } else {
+        const { error: signInError } = await supabase.auth.signInWithPassword({ email: email.trim(), password })
+        if (signInError) throw signInError
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Authentication failed. Please try again.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <main className="auth-shell">
+      <section className="auth-brand">
+        <div className="brand-mark large">R</div>
+        <div className="eyebrow">THE CONNECTED WORKSPACE</div>
+        <h1>Make every<br /><em>relationship</em><br />count.</h1>
+        <p>Bring your customers, team, and sales into one clear view.</p>
+        <div className="auth-proof"><span className="proof-dot" /> A smarter way to move business forward</div>
+      </section>
+      <section className="auth-card-wrap">
+        <div className="auth-card">
+          <div className="brand-lockup"><div className="brand-mark">R</div><span>RINGO <b>CONNECT</b></span></div>
+          <div className="eyebrow">{mode === 'signin' ? 'WELCOME BACK' : 'GET STARTED'}</div>
+          <h2>{mode === 'signin' ? 'Sign in to your workspace' : 'Create your account'}</h2>
+          <p className="muted">{mode === 'signin' ? 'Your next customer relationship starts here.' : 'Start with your account. You will create a workspace next.'}</p>
+          {error && <div className="alert error">{error}</div>}
+          {message && <div className="alert success">{message}</div>}
+          <form onSubmit={submit} className="form-stack">
+            {mode === 'signup' && <label>Full name<input value={name} onChange={e => setName(e.target.value)} required autoComplete="name" placeholder="Your name" /></label>}
+            <label>Work email<input type="email" value={email} onChange={e => setEmail(e.target.value)} required autoComplete="email" placeholder="you@company.com" /></label>
+            <label>Password<input type="password" value={password} onChange={e => setPassword(e.target.value)} required minLength={8} autoComplete={mode === 'signin' ? 'current-password' : 'new-password'} placeholder="At least 8 characters" /></label>
+            <button className="button primary full" disabled={busy}>{busy ? <LoaderCircle className="spin" size={17} /> : null}{mode === 'signin' ? 'Sign in' : 'Create account'} <span>→</span></button>
+          </form>
+          <div className="auth-switch">{mode === 'signin' ? 'New to RINGO Connect?' : 'Already have an account?'} <button onClick={() => { setMode(mode === 'signin' ? 'signup' : 'signin'); setError(''); setMessage('') }}>{mode === 'signin' ? 'Create an account' : 'Sign in'}</button></div>
+          <div className="auth-foot"><CircleHelp size={14} /> Secure workspace access</div>
+        </div>
+      </section>
+    </main>
+  )
+}
+
+function WorkspaceSetup({ onCreated }: { onCreated: () => void }) {
+  const [name, setName] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  async function submit(event: FormEvent) {
+    event.preventDefault(); setBusy(true); setError('')
+    const { error: rpcError } = await supabase.rpc('create_workspace', { p_name: name.trim() })
+    setBusy(false)
+    if (rpcError) setError(rpcError.message)
+    else onCreated()
+  }
+  return <main className="setup-shell">
+    <div className="setup-card">
+      <div className="brand-lockup"><div className="brand-mark">R</div><span>RINGO <b>CONNECT</b></span></div>
+      <div className="eyebrow">YOUR BUSINESS STARTS HERE</div>
+      <h1>Create your workspace</h1>
+      <p className="muted">A workspace keeps your company's CRM data and team access together.</p>
+      {error && <div className="alert error">{error}</div>}
+      <form onSubmit={submit} className="form-stack">
+        <label>Company or workspace name<input value={name} onChange={e => setName(e.target.value)} required minLength={2} maxLength={80} placeholder="Acme, Inc." /></label>
+        <button className="button primary full" disabled={busy}>{busy ? <LoaderCircle className="spin" size={17} /> : null} Create workspace <span>→</span></button>
+      </form>
+      <p className="setup-note">You will become the workspace owner. You can invite teammates later.</p>
+    </div>
+  </main>
+}
+
+export default function App() {
+  const [session, setSession] = useState<Session | null>(null)
+  const [authLoading, setAuthLoading] = useState(true)
+  const [workspaces, setWorkspaces] = useState<Workspace[]>([])
+  const [workspace, setWorkspace] = useState<Workspace | null>(null)
+  const [section, setSection] = useState<Section>('overview')
+  const [companies, setCompanies] = useState<Company[]>([])
+  const [contacts, setContacts] = useState<Contact[]>([])
+  const [deals, setDeals] = useState<Deal[]>([])
+  const [tasks, setTasks] = useState<Task[]>([])
+  const [loading, setLoading] = useState(false)
+  const [showForm, setShowForm] = useState<FormKind | null>(null)
+  const [query, setQuery] = useState('')
+  const [mobileNav, setMobileNav] = useState(false)
+  const [notice, setNotice] = useState('')
+
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data }) => { setSession(data.session); setAuthLoading(false) })
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, nextSession) => setSession(nextSession))
+    return () => subscription.unsubscribe()
+  }, [])
+
+  const loadWorkspaces = useCallback(async () => {
+    if (!session?.user) return
+    const { data: memberships, error } = await supabase.from('workspace_members').select('workspace_id, role').eq('user_id', session.user.id)
+    if (error) { setNotice(error.message); return }
+    const ids = (memberships || []).map((m: any) => m.workspace_id)
+    if (!ids.length) { setWorkspaces([]); setWorkspace(null); return }
+    const { data: rows, error: workspaceError } = await supabase.from('workspaces').select('id, name, slug').in('id', ids).order('name')
+    if (workspaceError) { setNotice(workspaceError.message); return }
+    const mapped = (rows || []).map((w: any) => ({ ...w, role: memberships?.find((m: any) => m.workspace_id === w.id)?.role || 'member' }))
+    setWorkspaces(mapped)
+    setWorkspace(current => mapped.find((w: Workspace) => w.id === current?.id) || mapped[0] || null)
+  }, [session])
+
+  const loadData = useCallback(async () => {
+    if (!workspace) return
+    setLoading(true)
+    const [companyResult, contactResult, dealResult, taskResult] = await Promise.all([
+      supabase.from('companies').select('*').eq('workspace_id', workspace.id).order('created_at', { ascending: false }).limit(200),
+      supabase.from('contacts').select('*').eq('workspace_id', workspace.id).order('created_at', { ascending: false }).limit(200),
+      supabase.from('deals').select('*').eq('workspace_id', workspace.id).order('created_at', { ascending: false }).limit(200),
+      supabase.from('tasks').select('*').eq('workspace_id', workspace.id).order('created_at', { ascending: false }).limit(200),
+    ])
+    const firstError = companyResult.error || contactResult.error || dealResult.error || taskResult.error
+    if (firstError) setNotice(firstError.message)
+    setCompanies((companyResult.data || []) as Company[])
+    setContacts((contactResult.data || []) as Contact[])
+    setDeals((dealResult.data || []) as Deal[])
+    setTasks((taskResult.data || []) as Task[])
+    setLoading(false)
+  }, [workspace])
+
+  useEffect(() => { if (session) loadWorkspaces(); else { setWorkspace(null); setWorkspaces([]) } }, [session, loadWorkspaces])
+  useEffect(() => { loadData() }, [loadData])
+
+  const companyById = useMemo(() => new Map(companies.map(c => [c.id, c.name])), [companies])
+  const totalPipeline = deals.filter(d => !['won', 'lost'].includes(d.stage)).reduce((sum, d) => sum + Number(d.amount || 0), 0)
+  const visibleContacts = contacts.filter(c => (c.first_name + ' ' + c.last_name + ' ' + (c.email || '')).toLowerCase().includes(query.toLowerCase()))
+  const visibleCompanies = companies.filter(c => (c.name + ' ' + (c.industry || '')).toLowerCase().includes(query.toLowerCase()))
+  const visibleDeals = deals.filter(d => (d.title + ' ' + d.stage).toLowerCase().includes(query.toLowerCase()))
+  const visibleTasks = tasks.filter(t => (t.title + ' ' + t.status).toLowerCase().includes(query.toLowerCase()))
+
+  async function afterWorkspaceCreated() { await loadWorkspaces() }
+
+  async function addRecord(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!workspace || !session?.user || !showForm) return
+    const form = new FormData(event.currentTarget)
+    const common = { workspace_id: workspace.id, created_by: session.user.id }
+    let table = ''
+    let payload: Record<string, unknown> = {}
+    if (showForm === 'company') {
+      table = 'companies'
+      payload = { ...common, name: String(form.get('name') || '').trim(), website: String(form.get('website') || '').trim() || null, industry: String(form.get('industry') || '').trim() || null, location: String(form.get('location') || '').trim() || null }
+    } else if (showForm === 'contact') {
+      table = 'contacts'
+      payload = { ...common, first_name: String(form.get('first_name') || '').trim(), last_name: String(form.get('last_name') || '').trim(), email: String(form.get('email') || '').trim() || null, phone: String(form.get('phone') || '').trim() || null, title: String(form.get('title') || '').trim() || null, company_id: String(form.get('company_id') || '') || null }
+    } else if (showForm === 'deal') {
+      table = 'deals'
+      payload = { ...common, title: String(form.get('title') || '').trim(), stage: String(form.get('stage') || 'qualification'), amount: Number(form.get('amount') || 0), company_id: String(form.get('company_id') || '') || null }
+    } else {
+      table = 'tasks'
+      payload = { ...common, title: String(form.get('title') || '').trim(), description: String(form.get('description') || '').trim() || null, priority: String(form.get('priority') || 'medium'), due_at: String(form.get('due_at') || '') || null }
+    }
+    const { error } = await supabase.from(table as any).insert(payload as any)
+    if (error) setNotice(error.message)
+    else { setShowForm(null); setNotice('Saved successfully.'); await loadData() }
+  }
+
+  if (authLoading) return <div className="screen-loader"><LoaderCircle className="spin" /></div>
+  if (!session) return <AuthScreen />
+  if (!workspace && workspaces.length === 0) return <WorkspaceSetup onCreated={afterWorkspaceCreated} />
+  if (!workspace) return <div className="screen-loader"><LoaderCircle className="spin" /></div>
+
+  const currentTitle = navItems.find(item => item.id === section)?.label || 'Overview'
+  const addKind: FormKind | null = section === 'contacts' ? 'contact' : section === 'companies' ? 'company' : section === 'deals' ? 'deal' : section === 'tasks' ? 'task' : null
+
+  return <div className="app-shell">
+    <aside className={`sidebar ${mobileNav ? 'open' : ''}`}>
+      <div className="sidebar-brand"><div className="brand-mark">R</div><span>RINGO <b>CONNECT</b></span></div>
+      <div className="workspace-switch">
+        <div className="workspace-avatar">{workspace.name.slice(0, 1).toUpperCase()}</div>
+        <div className="workspace-label"><small>WORKSPACE</small><strong>{workspace.name}</strong></div>
+        <ChevronDown size={16} />
+        {workspaces.length > 1 && <select aria-label="Switch workspace" value={workspace.id} onChange={e => setWorkspace(workspaces.find(w => w.id === e.target.value) || null)}>{workspaces.map(w => <option key={w.id} value={w.id}>{w.name}</option>)}</select>}
+      </div>
+      <div className="nav-caption">WORKSPACE</div>
+      <nav>{navItems.map(item => <button key={item.id} className={section === item.id ? 'nav-item active' : 'nav-item'} onClick={() => { setSection(item.id); setQuery(''); setMobileNav(false) }}><item.icon size={18} /><span>{item.label}</span>{item.id === 'tasks' && tasks.filter(t => t.status !== 'done').length > 0 && <i>{tasks.filter(t => t.status !== 'done').length}</i>}</button>)}</nav>
+      <div className="sidebar-bottom">
+        <div className="nav-caption">PREFERENCES</div>
+        <button className="nav-item" onClick={() => setNotice('Workspace settings are coming in the next build.')}><Settings2 size={18} /><span>Settings</span></button>
+        <button className="nav-item" onClick={() => setNotice('Help center is coming soon.')}><CircleHelp size={18} /><span>Help & support</span></button>
+        <div className="user-card"><div className="user-avatar">{(session.user.user_metadata?.full_name || session.user.email || 'U').slice(0, 1).toUpperCase()}</div><div className="user-meta"><strong>{session.user.user_metadata?.full_name || 'Your account'}</strong><small>{session.user.email}</small></div><button aria-label="Sign out" onClick={() => supabase.auth.signOut()}><LogOut size={16} /></button></div>
+      </div>
+    </aside>
+    {mobileNav && <button className="mobile-backdrop" onClick={() => setMobileNav(false)} aria-label="Close navigation" />}
+    <main className="main-area">
+      <header className="topbar">
+        <button className="mobile-menu icon-button" onClick={() => setMobileNav(true)}><Menu size={20} /></button>
+        <div><div className="breadcrumb">WORKSPACE <span>/</span> {currentTitle.toUpperCase()}</div><h1>{currentTitle}</h1></div>
+        <div className="topbar-actions"><div className="search-box"><Search size={16} /><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search this workspace..." /></div><button className="icon-button" onClick={() => setNotice('You are all caught up.')} aria-label="Notifications"><Bell size={18} /></button><div className="top-avatar">{(session.user.user_metadata?.full_name || session.user.email || 'U').slice(0, 1).toUpperCase()}</div></div>
+      </header>
+      {notice && <div className="notice"><span>{notice}</span><button onClick={() => setNotice('')}><X size={15} /></button></div>}
+      <div className="content">
+        {section === 'overview' && <Overview companies={companies} contacts={contacts} deals={deals} tasks={tasks} totalPipeline={totalPipeline} companyById={companyById} loading={loading} />}
+        {section !== 'overview' && <section className="data-section">
+          <div className="section-heading"><div><div className="eyebrow">YOUR WORKSPACE</div><h2>{currentTitle}</h2><p className="muted">Manage {currentTitle.toLowerCase()} for {workspace.name}.</p></div>{addKind && <button className="button primary" onClick={() => setShowForm(addKind)}><Plus size={17} /> Add {addKind}</button>}</div>
+          {loading ? <div className="empty-state"><LoaderCircle className="spin" /> Loading records...</div> : <DataTable section={section} contacts={visibleContacts} companies={visibleCompanies} deals={visibleDeals} tasks={visibleTasks} companyById={companyById} />}
+        </section>}
+      </div>
+    </main>
+    {showForm && <RecordModal kind={showForm} companies={companies} onClose={() => setShowForm(null)} onSubmit={addRecord} />}
+  </div>
+}
+
+function Overview({ companies, contacts, deals, tasks, totalPipeline, companyById, loading }: {
+  companies: Company[]; contacts: Contact[]; deals: Deal[]; tasks: Task[]; totalPipeline: number; companyById: Map<string, string>; loading: boolean
+}) {
+  const openTasks = tasks.filter(t => t.status !== 'done')
+  const cards = [
+    { label: 'Companies', value: companies.length, detail: 'In your workspace', icon: Building2, trend: 'Your business network' },
+    { label: 'Contacts', value: contacts.length, detail: 'People in your CRM', icon: Users, trend: 'Relationships to grow' },
+    { label: 'Open deals', value: deals.filter(d => !['won', 'lost'].includes(d.stage)).length, detail: formatMoney(totalPipeline), icon: Handshake, trend: 'Pipeline value' },
+    { label: 'Open tasks', value: openTasks.length, detail: 'Across your team', icon: CheckSquare, trend: 'Next steps to complete' },
+  ]
+  return <div className="overview">
+    <section className="welcome-banner"><div><div className="eyebrow light">YOUR BUSINESS, CONNECTED</div><h2>Good things happen<br />when everything connects.</h2><p>Here’s what’s happening across your workspace.</p></div><div className="banner-art"><div className="orbit orbit-one" /><div className="orbit orbit-two" /><div className="orbit-core"><Sparkles size={28} /></div><span className="orbit-node node-a" /><span className="orbit-node node-b" /><span className="orbit-node node-c" /></div></section>
+    <div className="metric-grid">{cards.map(card => <article className="metric-card" key={card.label}><div className="metric-top"><span>{card.label}</span><div className="metric-icon"><card.icon size={18} /></div></div><div className="metric-value">{loading ? '—' : card.value}</div><div className="metric-detail">{card.detail}</div><div className="metric-foot"><span className="metric-dot" />{card.trend}</div></article>)}</div>
+    <div className="overview-grid"><section className="panel pipeline-panel"><div className="panel-head"><div><div className="eyebrow">SALES MOMENTUM</div><h3>Deal pipeline</h3></div><span className="panel-chip">LIVE OVERVIEW</span></div><div className="pipeline-total">{formatMoney(totalPipeline)}<span>Potential value</span></div><div className="pipeline-stages">{['qualification', 'proposal', 'negotiation', 'won'].map((stage, i) => { const value = deals.filter(d => d.stage === stage).reduce((sum, d) => sum + Number(d.amount || 0), 0); return <div key={stage} className="stage-row"><span>{stage}</span><div className="stage-track"><i style={{ width: `${totalPipeline ? Math.max(4, value / totalPipeline * 100) : 0}%` }} /></div><strong>{formatMoney(value)}</strong></div> })}</div></section>
+    <section className="panel tasks-panel"><div className="panel-head"><div><div className="eyebrow">STAY IN MOTION</div><h3>Upcoming tasks</h3></div><span className="panel-count">{openTasks.length}</span></div>{openTasks.length === 0 ? <div className="small-empty">Your task list is clear. Add a task to keep momentum going.</div> : openTasks.slice(0, 5).map(task => <div className="task-row" key={task.id}><div className={`task-check ${task.status === 'done' ? 'checked' : ''}`}>{task.status === 'done' && <Check size={12} />}</div><div className="task-info"><strong>{task.title}</strong><small>{task.due_at ? new Date(task.due_at).toLocaleDateString() : 'No due date'} · {task.priority} priority</small></div><Clock3 size={15} className="task-clock" /></div>)}</section></div>
+    <section className="panel getting-started"><div><div className="eyebrow">A GOOD PLACE TO START</div><h3>Build your relationship map</h3><p>Add your companies, bring in contacts, then create deals and tasks to keep every opportunity moving.</p></div><div className="start-steps"><span><b>01</b> Add companies</span><span><b>02</b> Add contacts</span><span><b>03</b> Track deals</span></div></section>
+  </div>
+}
+
+function DataTable({ section, contacts, companies, deals, tasks, companyById }: {
+  section: Section; contacts: Contact[]; companies: Company[]; deals: Deal[]; tasks: Task[]; companyById: Map<string, string>
+}) {
+  if (section === 'contacts') return <div className="table-wrap"><table><thead><tr><th>NAME</th><th>ROLE</th><th>COMPANY</th><th>EMAIL</th><th>STAGE</th></tr></thead><tbody>{contacts.map(c => <tr key={c.id}><td><strong>{c.first_name} {c.last_name}</strong></td><td>{c.title || '—'}</td><td>{c.company_id ? companyById.get(c.company_id) || '—' : '—'}</td><td>{c.email || '—'}</td><td><span className="status-pill">{c.lifecycle_stage}</span></td></tr>)}</tbody></table>{contacts.length === 0 && <EmptyTable label="No contacts yet" detail="Add your first contact to start building relationships." />}</div>
+  if (section === 'companies') return <div className="table-wrap"><table><thead><tr><th>COMPANY</th><th>INDUSTRY</th><th>WEBSITE</th><th>LOCATION</th></tr></thead><tbody>{companies.map(c => <tr key={c.id}><td><strong>{c.name}</strong></td><td>{c.industry || '—'}</td><td>{c.website || '—'}</td><td>{c.location || '—'}</td></tr>)}</tbody></table>{companies.length === 0 && <EmptyTable label="No companies yet" detail="Add a company to organize your customer relationships." />}</div>
+  if (section === 'deals') return <div className="table-wrap"><table><thead><tr><th>DEAL</th><th>COMPANY</th><th>STAGE</th><th>VALUE</th></tr></thead><tbody>{deals.map(d => <tr key={d.id}><td><strong>{d.title}</strong></td><td>{d.company_id ? companyById.get(d.company_id) || '—' : '—'}</td><td><span className="status-pill">{d.stage}</span></td><td>{formatMoney(Number(d.amount), d.currency)}</td></tr>)}</tbody></table>{deals.length === 0 && <EmptyTable label="No deals yet" detail="Create a deal to start tracking your pipeline." />}</div>
+  return <div className="table-wrap"><table><thead><tr><th>TASK</th><th>STATUS</th><th>PRIORITY</th><th>DUE DATE</th></tr></thead><tbody>{tasks.map(t => <tr key={t.id}><td><strong>{t.title}</strong></td><td><span className="status-pill">{t.status}</span></td><td>{t.priority}</td><td>{t.due_at ? new Date(t.due_at).toLocaleDateString() : '—'}</td></tr>)}</tbody></table>{tasks.length === 0 && <EmptyTable label="No tasks yet" detail="Create a task to plan your next step." />}</div>
+}
+
+function EmptyTable({ label, detail }: { label: string; detail: string }) {
+  return <div className="empty-state"><div className="empty-icon"><ContactRound size={22} /></div><strong>{label}</strong><p>{detail}</p></div>
+}
+
+function RecordModal({ kind, companies, onClose, onSubmit }: { kind: FormKind; companies: Company[]; onClose: () => void; onSubmit: (event: FormEvent<HTMLFormElement>) => void }) {
+  const title = { contact: 'Add contact', company: 'Add company', deal: 'Add deal', task: 'Add task' }[kind]
+  return <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) onClose() }}><section className="modal-card"><div className="modal-head"><div><div className="eyebrow">WORKSPACE RECORD</div><h2>{title}</h2></div><button className="icon-button" onClick={onClose}><X size={18} /></button></div>
+    <form className="form-stack modal-form" onSubmit={onSubmit}>
+      {kind === 'company' && <><label>Company name<input name="name" required autoFocus placeholder="Company name" /></label><label>Website<input name="website" placeholder="https://company.com" /></label><div className="two-fields"><label>Industry<input name="industry" placeholder="Technology" /></label><label>Location<input name="location" placeholder="City, country" /></label></div></>}
+      {kind === 'contact' && <><div className="two-fields"><label>First name<input name="first_name" required autoFocus placeholder="First name" /></label><label>Last name<input name="last_name" required placeholder="Last name" /></label></div><label>Work email<input name="email" type="email" placeholder="name@company.com" /></label><div className="two-fields"><label>Job title<input name="title" placeholder="Head of Sales" /></label><label>Phone<input name="phone" placeholder="+1 555 0100" /></label></div><label>Company<select name="company_id"><option value="">No company linked</option>{companies.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label></>}
+      {kind === 'deal' && <><label>Deal name<input name="title" required autoFocus placeholder="New business opportunity" /></label><div className="two-fields"><label>Value<input name="amount" type="number" min="0" step="0.01" defaultValue="0" /></label><label>Stage<select name="stage"><option value="qualification">Qualification</option><option value="proposal">Proposal</option><option value="negotiation">Negotiation</option><option value="won">Won</option><option value="lost">Lost</option></select></label></div><label>Company<select name="company_id"><option value="">No company linked</option>{companies.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label></>}
+      {kind === 'task' && <><label>Task title<input name="title" required autoFocus placeholder="Follow up with prospect" /></label><label>Description<textarea name="description" rows={3} placeholder="Add helpful context..." /></label><div className="two-fields"><label>Priority<select name="priority"><option value="medium">Medium</option><option value="low">Low</option><option value="high">High</option></select></label><label>Due date<input name="due_at" type="datetime-local" /></label></div></>}
+      <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary"><Plus size={16} /> Save {kind}</button></div>
+    </form>
+  </section></div>
+}
