@@ -479,3 +479,12 @@ html[data-look='day'] .form-stack input,html[data-look='day'] .form-stack select
   .ns-metric .metric-value { font-size:20px; }
   .ns-top-avatar { display:none; }
 }
+
+/* Compact rail keeps icons centered; labels enter the layout only when expanded. */
+.ns-rail:not(:hover):not(:focus-within):not(.pinned) .lb { display:none; }
+.ns-rail:not(:hover):not(:focus-within):not(.pinned) .ns-brand { justify-content:center; padding:0; }
+.ns-rail:not(:hover):not(:focus-within):not(.pinned) .ns-workspace { justify-content:center; padding:8px 0; border-color:transparent; background:transparent; }
+.ns-rail:not(:hover):not(:focus-within):not(.pinned) .ns-workspace>svg { display:none; }
+.ns-rail:not(:hover):not(:focus-within):not(.pinned) .ns-i { justify-content:center; padding:0; }
+.ns-rail:not(:hover):not(:focus-within):not(.pinned) .ns-user { justify-content:center; padding-left:0; padding-right:0; }
+.ns-rail:not(:hover):not(:focus-within):not(.pinned) .ns-user .user-card button { display:none; }
