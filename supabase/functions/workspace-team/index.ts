@@ -1,4 +1,5 @@
 import { readApiKey, serviceKeyHeaders } from "../_shared/supabase_api_keys.ts";
+import { findAuthUserAcrossPages } from "../_shared/supabase_users.ts";
 
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), {
@@ -80,24 +81,22 @@ async function findAuthUserByEmail(
   serviceKey: string,
   email: string,
 ): Promise<{ user: AuthUser | null; failed: boolean }> {
-  const url = new URL(`${supabaseUrl}/auth/v1/admin/users`);
-  url.searchParams.set("filter", email);
-  url.searchParams.set("page", "1");
-  url.searchParams.set("per_page", "1000");
-  const response = await fetch(url, {
-    headers: serviceKeyHeaders(serviceKey),
-    signal: AbortSignal.timeout(10_000),
+  const result = await findAuthUserAcrossPages(email, async (page, perPage) => {
+    const url = new URL(`${supabaseUrl}/auth/v1/admin/users`);
+    url.searchParams.set("page", String(page));
+    url.searchParams.set("per_page", String(perPage));
+    const response = await fetch(url, {
+      headers: serviceKeyHeaders(serviceKey),
+      signal: AbortSignal.timeout(10_000),
+    });
+    const data = await readJson(response);
+    if (!response.ok || !isRecord(data)) return { users: [], failed: true };
+    return {
+      users: Array.isArray(data.users) ? data.users as AuthUser[] : [],
+      failed: false,
+    };
   });
-  const data = await readJson(response);
-  if (!response.ok || !isRecord(data)) return { user: null, failed: true };
-  const users = Array.isArray(data.users) ? data.users as AuthUser[] : [];
-  const user = users.find((candidate) =>
-    typeof candidate.id === "string" &&
-    UUID_RE.test(candidate.id) &&
-    typeof candidate.email === "string" &&
-    candidate.email.toLowerCase() === email
-  ) ?? null;
-  return { user, failed: false };
+  return result;
 }
 
 async function findMembership(
